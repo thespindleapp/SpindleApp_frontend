@@ -75,7 +75,7 @@ describe('board column placement', () => {
     ).toBe('PP');
   });
 
-  it('does not place an older Proto, SMS, or Inline record on the nine stages', () => {
+  it('places a Proto or SMS record on fit, and leaves Inline off the nine stages', () => {
     const proto = {
       fields: {
         stage: stage({
@@ -86,12 +86,25 @@ describe('board column placement', () => {
         }),
       },
     };
-    expect(boardColumnForStyle(proto)).toBe('UNCONFIRMED');
-    expect(legacyStageValue(proto)).toBe('PROTO');
-    expect(stageDots(boardColumnForStyle(proto)).some((dot) => dot !== 'upcoming')).toBe(false);
+    expect(boardColumnForStyle(proto)).toBe('FIT_SAMPLE');
+    expect(legacyStageValue(proto)).toBeNull();
+    expect(stageDots(boardColumnForStyle(proto))[4]).toBe('current');
+
+    const inline = {
+      fields: {
+        stage: stage({
+          confirmationStatus: 'CONFIRMED',
+          confirmedValue: 'INLINE',
+          displayValue: 'INLINE',
+          proposedValue: 'INLINE',
+        }),
+      },
+    };
+    expect(boardColumnForStyle(inline)).toBe('UNCONFIRMED');
+    expect(legacyStageValue(inline)).toBe('INLINE');
   });
 
-  it('flags an unconfirmed Proto proposal and does not treat it as complete', () => {
+  it('places an unconfirmed Proto proposal on fit instead of leaving it off the timeline', () => {
     const proposed = {
       fields: {
         stage: stage({
@@ -102,9 +115,8 @@ describe('board column placement', () => {
         }),
       },
     };
-    expect(boardColumnForStyle(proposed)).toBe('UNCONFIRMED');
-    expect(legacyStageValue(proposed)).toBe('PROTO');
-    expect(stageDots('UNCONFIRMED').every((dot) => dot === 'upcoming')).toBe(true);
+    expect(boardColumnForStyle(proposed)).toBe('FIT_SAMPLE');
+    expect(legacyStageValue(proposed)).toBeNull();
   });
 });
 

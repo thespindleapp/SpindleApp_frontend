@@ -24,10 +24,8 @@ describe('style draft helpers', () => {
     });
   });
 
-  it('allows create for create and needs_identity, not match or conflict', () => {
-    expect(draftAllowsCreate({ disposition: 'create' })).toBe(true);
-    expect(draftAllowsCreate({ disposition: 'needs_identity' })).toBe(true);
-    expect(draftAllowsCreate({ disposition: 'match' })).toBe(false);
-    expect(draftAllowsCreate({ disposition: 'conflict' })).toBe(false);
+  it('follows the backend canCreate flag', () => {
+    expect(draftAllowsCreate({ canCreate: true })).toBe(true);
+    expect(draftAllowsCreate({ canCreate: false })).toBe(false);
   });
 });

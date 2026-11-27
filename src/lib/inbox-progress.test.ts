@@ -24,6 +24,7 @@ function progress(overrides: Partial<InboxProgress> = {}): InboxProgress {
     complete: false,
     state: 'processing',
     needsYou: 12,
+    needsYouEmailIds: ['email-1', 'email-2'],
     openDuplicates: 2,
     batch: null,
     ...overrides,
@@ -138,7 +139,8 @@ describe('inbox progress', () => {
         completedAt: '2026-11-16T00:05:00.000Z',
       }),
     }));
-    expect(progressHeadline(current)).toBe('Finished. 2 still need you');
+    expect(progressHeadline(current)).toBe('Finished');
+    expect(progressHeadline(current)).not.toContain('still need you');
     expect(current.failed).toBe(0);
     expect(current.review).toBe(2);
   });

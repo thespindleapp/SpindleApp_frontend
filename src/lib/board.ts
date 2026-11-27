@@ -49,16 +49,31 @@ export function stageDots(current: (typeof STAGE_COLUMNS)[number] | 'UNCONFIRMED
   });
 }
 
-/** Column placement uses a confirmed stage only. A parser proposal never selects a column. */
+/** Proto, red seal, and SMS are fit. BRS is pre-production. They sit on the nine stages. */
+export function nineStageValue(value: unknown): (typeof STAGE_COLUMNS)[number] | null {
+  if (typeof value !== 'string') return null;
+  const token = value.trim().toUpperCase();
+  if (token === 'BRS') return 'PP';
+  if (token === 'PROTO' || token === 'RSS' || token === 'SMS') return 'FIT_SAMPLE';
+  if ((STAGE_COLUMNS as readonly string[]).includes(token)) {
+    return token as (typeof STAGE_COLUMNS)[number];
+  }
+  return null;
+}
+
+function isSampleLabel(value: unknown): boolean {
+  return typeof value === 'string' && ['PROTO', 'SMS', 'RSS', 'BRS'].includes(value.trim().toUpperCase());
+}
+
+/** Column placement uses a confirmed stage. A sample label is placed on the nine even before it is checked. */
 export function boardColumnForStyle(style: Pick<StyleCard, 'fields'>): (typeof STAGE_COLUMNS)[number] | 'UNCONFIRMED' {
   const field = style.fields.stage;
-  const trusted =
-    field && (field.confirmationStatus === 'CONFIRMED' || field.confirmationStatus === 'NEEDS_REVIEW')
-      ? (field.confirmedValue ?? field.displayValue)
-      : null;
-  if (typeof trusted === 'string' && (STAGE_COLUMNS as readonly string[]).includes(trusted)) {
-    return trusted as (typeof STAGE_COLUMNS)[number];
-  }
+  const checked = field && (field.confirmationStatus === 'CONFIRMED' || field.confirmationStatus === 'NEEDS_REVIEW');
+  const trusted = checked ? (field.confirmedValue ?? field.displayValue) : null;
+  const placed = nineStageValue(trusted);
+  if (placed) return placed;
+  const proposed = field?.proposedValue ?? field?.displayValue;
+  if (isSampleLabel(proposed)) return nineStageValue(proposed) ?? 'UNCONFIRMED';
   return 'UNCONFIRMED';
 }
 
@@ -68,6 +83,9 @@ export function legacyStageValue(style: Pick<StyleCard, 'fields'>): LegacyStage 
   if (!field) return null;
   const checked = field.confirmationStatus === 'CONFIRMED' || field.confirmationStatus === 'NEEDS_REVIEW';
   const raw = checked ? (field.confirmedValue ?? field.displayValue) : (field.proposedValue ?? field.displayValue);
+  if (nineStageValue(raw) && typeof raw === 'string' && (LEGACY_STAGES as readonly string[]).includes(raw)) {
+    return null;
+  }
   if (typeof raw === 'string' && (LEGACY_STAGES as readonly string[]).includes(raw)) {
     return raw as LegacyStage;
   }
@@ -137,4 +155,21 @@ export function styleCreatedFromEmail(style: { metadata?: unknown }): boolean {
       !Array.isArray(metadata) &&
       (metadata as { createdFromEmail?: unknown }).createdFromEmail === true,
   );
+}
+
+function listedTime(style: { listedAt?: string | null }): number {
+  const time = style.listedAt ? Date.parse(style.listedAt) : Number.NaN;
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** Styles created from an email lead the board. The newest listing comes first. */
+export function newStyleFirst(
+  left: { metadata?: unknown; listedAt?: string | null },
+  right: { metadata?: unknown; listedAt?: string | null },
+): number {
+  const leftNew = styleCreatedFromEmail(left);
+  const rightNew = styleCreatedFromEmail(right);
+  if (leftNew !== rightNew) return leftNew ? -1 : 1;
+  if (leftNew && rightNew) return listedTime(right) - listedTime(left);
+  return 0;
 }

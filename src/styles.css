@@ -615,6 +615,12 @@ textarea:focus-visible {
 .page.style-sheet {
   max-width: none;
   padding: 16px 40px 40px;
+  background: #F8F5EE;
+}
+
+body:has(.style-sheet),
+.app:has(.style-sheet) {
+  background: #F8F5EE;
 }
 
 .page-head h1 {
@@ -4651,42 +4657,80 @@ textarea:focus-visible {
 }
 
 .range-new {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  margin-left: 6px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--butter, #f3d37a);
-  color: var(--ink);
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: #E9D98A;
+  color: #5A4610;
   font-family: 'Source Sans 3', system-ui, sans-serif;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
   text-transform: uppercase;
-  vertical-align: 2px;
+}
+
+.range-group-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.range-group-hint {
+  font-family: 'Source Sans 3', system-ui, sans-serif;
+  font-style: normal;
+  font-size: 13px;
+  color: #6B6157;
+}
+
+.range-group-head.is-new {
+  border-bottom-color: #E9D98A;
 }
 
 .email-origin {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  margin: 0 0 22px;
-  padding: 12px 14px;
-  border-radius: 2px;
-  background: #F4E6B4;
-  color: var(--ink);
-  font-size: 14px;
+  gap: 14px;
+  margin: 18px 0 0;
+  padding: 12px 16px;
+  border-radius: 3px;
+  background: rgba(233, 217, 138, 0.45);
+  color: #5A4610;
+  font-size: 14.5px;
 }
 
 .email-origin p {
   margin: 0;
 }
 
-.email-origin-note {
-  margin-top: 3px !important;
-  color: #6d6248;
+.email-origin-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: #E9D98A;
+  border: 1px solid rgba(106, 84, 24, 0.7);
+}
+
+.email-origin > div:first-of-type {
+  flex: 1;
+  min-width: 200px;
+}
+
+.email-origin p:first-child {
+  font-weight: 500;
+}
+
+.email-origin-note,
+.email-origin-from {
+  margin-top: 1px !important;
+  color: #5A4610;
   font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .email-origin-actions {
@@ -4696,25 +4740,50 @@ textarea:focus-visible {
   flex: none;
 }
 
+.email-origin-dismiss {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(106, 84, 24, 0.4);
+  background: transparent;
+  color: #5A4610;
+  font-size: 13.5px;
+}
+
 .email-origin-close {
   width: 32px;
   height: 32px;
-  border: 1px solid var(--hairline-strong);
+  border: 0;
   background: transparent;
-  color: var(--ink);
+  color: #5A4610;
   font-size: 18px;
   line-height: 1;
+}
+
+.email-origin .btn-primary {
+  height: auto;
+  padding: 8px 14px;
+  border-radius: 3px;
+  font-size: 13.5px;
+  font-weight: 500;
 }
 
 .style-sheet .wrap {
   max-width: none;
 }
 
+.style-sheet-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+}
+
 .style-kicker {
-  margin: 0 0 4px;
-  color: var(--ink-muted);
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  margin: 0;
+  color: #6B6157;
+  font-size: 10px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
@@ -4723,7 +4792,7 @@ textarea:focus-visible {
   font-style: italic;
   font-weight: 400;
   font-size: 60px;
-  line-height: 0.95;
+  line-height: 0.98;
   letter-spacing: -0.02em;
 }
 
@@ -4738,8 +4807,8 @@ textarea:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
-  margin-top: 8px;
-  color: var(--ink-muted);
+  margin-top: 0;
+  color: #6B6157;
   font-size: 14px;
 }
 
@@ -4752,19 +4821,21 @@ textarea:focus-visible {
 .style-tabs {
   display: flex;
   gap: 28px;
-  margin-top: 20px;
+  margin-top: 12px;
   border-bottom: 1px dashed #DCD4C6;
+  font-size: 14.5px;
 }
 
 .style-tabs button {
-  padding: 8px 0 10px;
-  color: var(--ink-muted);
-  border-bottom: 2px solid transparent;
+  padding: 0 0 12px;
+  color: #6B6157;
+  border-bottom: 0;
+  box-shadow: none;
 }
 
 .style-tabs button[aria-selected='true'] {
-  color: var(--ink);
-  border-bottom-color: var(--ink);
+  color: #2A2420;
+  box-shadow: inset 0 -1.5px 0 #2A2420;
 }
 
 .style-tabs .tab-count {
@@ -4792,22 +4863,26 @@ textarea:focus-visible {
 }
 
 .style-flat-drawing {
-  flex: 1 1 auto;
-  min-height: 520px;
-  border: 1px solid #ddd6cb;
+  position: relative;
+  flex: none;
+  aspect-ratio: 1 / 1;
+  min-height: 0;
+  border: 0;
   border-radius: 2px;
-  background: #efeae1;
+  background: #EFEAE0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px 24px;
+  padding: 0;
 }
 
 .style-flat-drawing .garment-mark {
-  width: 46%;
-  height: 72%;
-  max-width: 240px;
-  max-height: 360px;
+  width: 44%;
+  height: 64%;
+  max-width: none;
+  max-height: none;
+  stroke: #2A2420;
+  stroke-width: 1;
 }
 
 .style-flat-drawing.has-photo {
@@ -4877,24 +4952,26 @@ textarea:focus-visible {
 }
 
 .style-flat .tl-step .mark {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-width: 1px;
-  border-color: #b7b0a4;
+  border-color: #6B6157;
   font-size: 0;
-  background: #fff;
+  background: #F8F5EE;
 }
 
 .style-flat .tl-step.current .mark {
-  background: #e2c36a;
-  border-color: #e2c36a;
+  width: 14px;
+  height: 14px;
+  background: #E9D98A;
+  border-color: rgba(74, 65, 8, 0.7);
 }
 
 .style-flat .tl-step.done .mark,
 .style-flat .tl-step.waiting .mark,
 .style-flat .tl-step.blocked .mark {
-  background: #fff;
-  border-color: #b7b0a4;
+  background: #F8F5EE;
+  border-color: #6B6157;
 }
 
 .style-flat .tl-step .name,
@@ -4912,26 +4989,29 @@ textarea:focus-visible {
 }
 
 .style-flat .tl-step .stage-code {
-  font-size: 8px;
-  letter-spacing: 0.04em;
-  color: #8a8176;
+  font-size: 9.5px;
+  letter-spacing: 0;
+  color: #6B6157;
   text-transform: uppercase;
   line-height: 1;
 }
 
 .style-flat .tl-step:not(:last-child)::after {
   display: block;
-  top: 3px;
+  top: 5px;
   left: 50%;
   width: 100%;
   height: 1px;
-  background: #c9c2b6;
+  background: repeating-linear-gradient(90deg, #6B6157 0 4px, transparent 4px 7px);
 }
 
 .style-flat-note {
-  margin: 2px 0 0;
-  color: #8a8176;
-  font-size: 12px;
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  margin: 0;
+  color: #6B6157;
+  font-size: 11.5px;
 }
 
 @media (max-width: 1100px) {
@@ -4955,20 +5035,21 @@ textarea:focus-visible {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  padding-bottom: 10px;
 }
 
 .key-head h2,
 .latest-emails h2 {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--ink-muted);
+  color: #6B6157;
 }
 
 .key-head span {
-  color: var(--butter-ink);
-  font-size: 13px;
+  color: #6A5418;
+  font-size: 12px;
 }
 
 .key-head .btn {
@@ -4979,24 +5060,31 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin-top: 8px;
+  margin-top: 0;
   padding: 0;
   border-bottom: 0;
 }
 
 .key-row {
   display: grid;
-  grid-template-columns: 118px minmax(0, 1fr) auto;
-  gap: 8px 12px;
-  align-items: baseline;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--hairline);
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 50px;
+  padding: 7px 0;
+  border-bottom: 0;
+  border-top: 1px solid #DCD4C6;
+}
+
+.key-details .facts-row > :last-child,
+.key-details .extra-checks .key-row:last-child {
+  border-bottom: 1px solid #DCD4C6;
 }
 
 .key-row .l {
-  color: var(--ink-muted);
+  color: #6B6157;
   font-family: 'Source Sans 3', system-ui, sans-serif;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -5010,14 +5098,18 @@ textarea:focus-visible {
 
 .key-row .v {
   display: block;
-  font-size: 14.5px;
+  font-size: 15px;
 }
 
 .key-row .v small {
   display: block;
-  margin-top: 2px;
-  color: var(--ink-muted);
-  font-size: 12px;
+  margin-top: 1px;
+  color: #6B6157;
+  font-size: 11.5px;
+}
+
+.key-row .butter-pip {
+  margin: 0 0 0 7px;
 }
 
 .key-row > button:disabled {
@@ -5027,10 +5119,10 @@ textarea:focus-visible {
 }
 
 .key-row > button {
-  color: var(--ink);
+  color: #4A423A;
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
 .key-check {
@@ -5065,15 +5157,24 @@ textarea:focus-visible {
 
 .latest-emails .who {
   margin-top: 2px;
-  color: var(--ink);
-  font-weight: 650;
-  font-size: 14px;
+  color: #2A2420;
+  font-weight: 400;
+  font-size: 15px;
 }
 
 .latest-emails .snippet {
   margin-top: 2px;
-  color: var(--ink-muted);
+  color: #4A423A;
   font-size: 13px;
+  line-height: 1.45;
+}
+
+.latest-emails .mail-preview-top {
+  color: #4A423A;
+}
+
+.latest-emails .mail-preview-top .when {
+  color: #6B6157;
 }
 
 @media (max-width: 980px) {
@@ -6139,6 +6240,33 @@ textarea:focus-visible {
   .page.inbox-page.is-mail .inbox-title {
     font-size: 52px;
   }
+
+  .page.inbox-page.is-mail .inbox-workspace {
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .page.inbox-page.is-mail .inbox-detail {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .page.inbox-page.is-mail .inbox-detail-grid {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .page.inbox-page.is-mail .inbox-letter,
+  .page.inbox-page.is-mail .inbox-found {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .page.inbox-page.is-mail .inbox-found {
+    overflow-x: hidden;
+  }
 }
 
 .inbox-need {
@@ -6213,9 +6341,12 @@ textarea:focus-visible {
 }
 
 .inbox-found .confirm-actions {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   gap: 6px;
+  width: 100%;
+  margin-left: 0;
 }
 
 .inbox-found .confirm-actions .btn {
@@ -6484,6 +6615,10 @@ textarea:focus-visible {
   min-height: 0;
 }
 
+.inbox-detail-grid > * {
+  min-width: 0;
+}
+
 .inbox-letter,
 .inbox-found {
   display: flex;
@@ -6495,6 +6630,20 @@ textarea:focus-visible {
 .inbox-found {
   padding: 28px;
   border-left: 1px dashed var(--hairline);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.inbox-found .confirm-row .what,
+.inbox-found .candidate,
+.inbox-found .style-matches .candidate {
+  min-width: 0;
+}
+
+.inbox-found .candidate,
+.inbox-found .style-matches .candidate {
+  flex-wrap: wrap;
+  align-items: flex-start;
 }
 
 .mail-body {

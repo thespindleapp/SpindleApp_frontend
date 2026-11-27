@@ -200,7 +200,7 @@ export function EmailConnectionsPage() {
             </div>
           ) : null}
           {!loading && !primary && !listError ? (
-            <p className="fwd-note">Add the address mail is forwarded to. That address is the one that can receive email.</p>
+            <p className="fwd-note">This workspace gets its own forwarding address. It will show here with Copy.</p>
           ) : null}
           {primary ? (
             <p className="fwd-note">
@@ -211,6 +211,7 @@ export function EmailConnectionsPage() {
           {primary?.lastSyncAt ? <p className="fwd-quiet">A message was delivered to this address.</p> : null}
         </div>
 
+        {primary ? (
         <div>
           <span className="fwd-kicker">A second address</span>
           {extras.map((account) => (
@@ -234,6 +235,7 @@ export function EmailConnectionsPage() {
             Useful when a team or a shared mailbox forwards separately. Every address feeds the same Inbox and range.
           </p>
         </div>
+        ) : null}
       </section>
 
       <section className="fwd-section" aria-labelledby="forward-rule-heading">

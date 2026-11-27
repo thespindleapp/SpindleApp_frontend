@@ -43,6 +43,22 @@ const saved: StyleCard = {
 describe('Range Board listing', () => {
   it('does not show a pending proposal on the board', async () => {
     vi.mocked(api.listStyles).mockResolvedValue([]);
+    vi.mocked(api.listEmailAccounts).mockResolvedValue([
+      {
+        id: 'acc-1',
+        workspaceId: 'ws-1',
+        userId: 'user-1',
+        provider: 'FORWARD',
+        emailAddress: 'hollisandrow@in.spindle.app',
+        displayName: 'Hollis and Row',
+        status: 'PENDING',
+        watchScope: {},
+        lastSyncAt: null,
+        lastError: null,
+        createdAt: '2026-10-22T12:00:00.000Z',
+        updatedAt: '2026-10-22T12:00:00.000Z',
+      },
+    ]);
 
     render(
       <MemoryRouter>
@@ -56,9 +72,9 @@ describe('Range Board listing', () => {
     expect(screen.getByRole('button', { name: 'Upload sheet' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Send a sample' })).toBeTruthy();
     expect(screen.queryByText('Getting started')).toBeNull();
-    expect(screen.queryByText(/in\.spindle\.app/)).toBeNull();
-    const forward = await screen.findByRole('link', { name: 'Register a forwarding address' });
-    expect(forward.getAttribute('href')).toBe('/settings/email-connections');
+    expect(await screen.findByText('hollisandrow@in.spindle.app')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Register a forwarding address' })).toBeNull();
     expect(screen.queryByText('No styles match.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
@@ -504,9 +520,9 @@ describe('Range Board listing', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByText('Not checked yet')).toBeTruthy();
     expect(screen.getByText('Emails disagree')).toBeTruthy();
-    expect(screen.getByText(/Recorded earlier as Proto/)).toBeTruthy();
+    expect(screen.queryByText(/Recorded earlier as Proto/)).toBeNull();
     expect(document.querySelector('.range-flag.is-waiting')).toBeTruthy();
-    expect(document.querySelector('.stage-pip.is-now')).toBeNull();
+    expect(document.querySelector('.stage-pip.is-now')?.getAttribute('title')).toBe('Fit Sample');
     expect(document.querySelector('.range-card-title .range-disagree')).toBeTruthy();
   });
 

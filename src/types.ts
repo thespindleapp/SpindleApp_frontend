@@ -103,6 +103,7 @@ export interface Workspace {
   name: string;
   slug: string;
   role: string;
+  plan?: string;
 }
 
 export interface WorkspaceDetail extends Workspace {

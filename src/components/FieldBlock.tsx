@@ -37,10 +37,13 @@ export function FieldBlock({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checkedValue, setCheckedValue] = useState<unknown>(undefined);
+  const [checked, setChecked] = useState(false);
 
   const evidence = evidenceText(field.evidence);
   const showValue = (value: unknown) => formatFactValue(field.field, value, field.field === 'costFob' ? currency : undefined);
-  const canAct = Boolean(field.confirmationId) && isActionableConfirmationStatus(field.confirmationStatus);
+  const canAct = !checked && Boolean(field.confirmationId) && isActionableConfirmationStatus(field.confirmationStatus);
+  const checkedLabel = showValue(checked ? checkedValue : (field.confirmedValue ?? field.displayValue));
   const needsReview = field.confirmationStatus === 'NEEDS_REVIEW';
   const showEvidence = showResolvedProposalEvidence(field);
 
@@ -48,13 +51,17 @@ export function FieldBlock({
     return err instanceof Error && /already been resolved/i.test(err.message);
   }
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, shown?: unknown, markChecked = true) {
     if (!field.confirmationId) return;
     setBusy(true);
     setError(null);
     try {
       await action();
       setCorrecting(false);
+      if (markChecked) {
+        setChecked(true);
+        setCheckedValue(shown ?? field.proposedValue ?? field.confirmedValue ?? field.displayValue);
+      }
       onChanged();
     } catch (err) {
       if (alreadySettled(err)) {
@@ -101,7 +108,11 @@ export function FieldBlock({
       <div className="confirm-row">
         <div className="what">
           <b>{fieldLabel(field.field)}</b> —{' '}
-          {needsReview ? (
+          {checked || field.confirmationStatus === 'CONFIRMED' ? (
+            <span className="to" role="status">
+              Checked {checkedLabel}
+            </span>
+          ) : needsReview ? (
             <>
               {showValue(field.confirmedValue)} checked →{' '}
               <span className="to">{showValue(field.proposedValue)} from email</span>
@@ -129,7 +140,7 @@ export function FieldBlock({
                 className="btn btn-keep"
                 type="button"
                 disabled={busy}
-                onClick={() => void run(() => api.keep(field.confirmationId!))}
+                onClick={() => void run(() => api.keep(field.confirmationId!), field.confirmedValue)}
               >
                 Looks right {showValue(field.confirmedValue)}
               </button>
@@ -137,7 +148,7 @@ export function FieldBlock({
                 className="btn btn-accept"
                 type="button"
                 disabled={busy}
-                onClick={() => void run(() => api.confirm(field.confirmationId!, field.proposedValue))}
+                onClick={() => void run(() => api.confirm(field.confirmationId!, field.proposedValue), field.proposedValue)}
               >
                 Looks right {showValue(field.proposedValue)}
               </button>
@@ -162,7 +173,7 @@ export function FieldBlock({
               className="btn btn-ghost"
               type="button"
               disabled={busy}
-              onClick={() => void run(() => api.reject(field.confirmationId!))}
+              onClick={() => void run(() => api.reject(field.confirmationId!), undefined, false)}
             >
               Not right
             </button>
@@ -179,7 +190,11 @@ export function FieldBlock({
     <div className="sc-row">
       <div className="l">{fieldLabel(field.field)}</div>
       <div>
-        {needsReview ? (
+        {checked || field.confirmationStatus === 'CONFIRMED' ? (
+          <div role="status">
+            Checked <strong>{checkedLabel}</strong>
+          </div>
+        ) : needsReview ? (
           <>
             <div>
               Checked: <strong>{showValue(field.confirmedValue)}</strong>
@@ -188,10 +203,6 @@ export function FieldBlock({
               New from email: <em>{showValue(field.proposedValue)}</em>
             </div>
           </>
-        ) : field.confirmationStatus === 'CONFIRMED' ? (
-          <div>
-            <strong>{showValue(field.confirmedValue ?? field.displayValue)}</strong>
-          </div>
         ) : field.confirmationStatus === 'REJECTED' ? (
           <div>Dismissed: {showValue(field.proposedValue)}</div>
         ) : (
@@ -200,7 +211,7 @@ export function FieldBlock({
           </div>
         )}
 
-        {showStatusTag(field.confirmationStatus) ? (
+        {!checked && showStatusTag(field.confirmationStatus) ? (
           <span
             className={`chip ${
               field.confirmationStatus === 'NEEDS_REVIEW'
@@ -222,7 +233,7 @@ export function FieldBlock({
                   className="btn btn-primary"
                   type="button"
                   disabled={busy}
-                  onClick={() => void run(() => api.keep(field.confirmationId!))}
+                  onClick={() => void run(() => api.keep(field.confirmationId!), field.confirmedValue)}
                 >
                   Looks right {showValue(field.confirmedValue)}
                 </button>
@@ -230,7 +241,7 @@ export function FieldBlock({
                   className="btn btn-accent"
                   type="button"
                   disabled={busy}
-                  onClick={() => void run(() => api.confirm(field.confirmationId!, field.proposedValue))}
+                  onClick={() => void run(() => api.confirm(field.confirmationId!, field.proposedValue), field.proposedValue)}
                 >
                   Looks right {showValue(field.proposedValue)}
                 </button>
@@ -265,7 +276,7 @@ export function FieldBlock({
                 className="btn btn-ghost"
                 type="button"
                 disabled={busy}
-                onClick={() => void run(() => api.reject(field.confirmationId!))}
+                onClick={() => void run(() => api.reject(field.confirmationId!), undefined, false)}
               >
                 Not right
               </button>

@@ -1,5 +1,4 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
@@ -38,49 +37,17 @@ function row(overrides: Partial<ConfirmationRow> = {}): ConfirmationRow {
 }
 
 describe('CandidatePicker', () => {
-  it('shows one button when the proposed style number is repeated in alternatives', () => {
+  it('lists each style number once and does not ask for a click', () => {
     render(
       <MemoryRouter>
         <CandidatePicker row={row()} onResolved={() => undefined} />
       </MemoryRouter>,
     );
 
-    expect(screen.getAllByRole('button', { name: 'Use this style' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Use this style' })).toBeNull();
     expect(screen.getAllByText('3401069')).toHaveLength(1);
     expect(screen.getByText('7456622')).toBeTruthy();
     expect(api.confirm).not.toHaveBeenCalled();
     expect(screen.queryByRole('combobox', { name: 'Brand' })).toBeNull();
-  });
-
-  it('confirms the chosen style number without a brand', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.confirm).mockResolvedValue({} as never);
-    const onResolved = vi.fn();
-    render(
-      <MemoryRouter>
-        <CandidatePicker row={row()} onResolved={onResolved} />
-      </MemoryRouter>,
-    );
-
-    await user.click(screen.getAllByRole('button', { name: 'Use this style' })[0]!);
-
-    expect(api.confirm).toHaveBeenCalledWith('conf-1', '3401069');
-    expect(onResolved).toHaveBeenCalled();
-  });
-
-  it('keeps the candidate available when saving fails', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.confirm).mockRejectedValue(new Error('Could not save this style'));
-    const onResolved = vi.fn();
-    render(
-      <MemoryRouter>
-        <CandidatePicker row={row()} onResolved={onResolved} />
-      </MemoryRouter>,
-    );
-
-    await user.click(screen.getAllByRole('button', { name: 'Use this style' })[0]!);
-    expect(onResolved).not.toHaveBeenCalled();
-    expect(await screen.findByText('Could not save this style')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Use this style' }).length).toBeGreaterThan(0);
   });
 });

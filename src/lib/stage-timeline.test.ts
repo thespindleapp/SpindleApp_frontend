@@ -14,6 +14,12 @@ describe('explicit stage approval', () => {
     expect(stageTimelineEntry('TECH_PACK', { texts: ['Lab dip approved yesterday, proto next'] }).state).toBe('not_recorded');
   });
 
+  it('does not mark bulk from a sample that waits until bulk is approved', () => {
+    expect(
+      stageTimelineEntry('BULK', { texts: ['will submit you the BRS sample once bulk is approved'] }).state,
+    ).toBe('not_recorded');
+  });
+
   it('leaves a stage not recorded when the email does not mention it', () => {
     expect(stageTimelineEntry('COSTING', { texts: ['Lab dip approved yesterday'] }).state).toBe('not_recorded');
     expect(stageTimelineEntry('STRIKE_OFF', { texts: ['Fit sample approved'] }).state).toBe('not_recorded');

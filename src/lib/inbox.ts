@@ -17,7 +17,7 @@ export interface InboxEmail {
   status: string;
   bodyText?: string | null;
   threadId?: string | null;
-  style: { id: string; styleNumber: string; name: string; listedAt: string | null } | null;
+  style: { id: string; styleNumber: string; name: string; listedAt: string | null; createdHere?: boolean } | null;
   attachments?: InboxAttachment[];
   issueClass?: string | null;
   issueKind?: string | null;

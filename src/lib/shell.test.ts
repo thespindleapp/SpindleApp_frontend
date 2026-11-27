@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfirmationRow, EmailAccount } from '../types';
 import type { InboxEmail } from './inbox';
-import { needsAttentionCount, pickForwardingAddress, workspaceForSession } from './shell';
+import { needsAttentionCount, pickForwardingAddress, planFootLabel, workspaceForSession } from './shell';
 
 function account(overrides: Partial<EmailAccount> = {}): EmailAccount {
   return {
@@ -53,6 +53,16 @@ function email(overrides: Partial<InboxEmail> = {}): InboxEmail {
   };
 }
 
+describe('planFootLabel', () => {
+  it('names the launch plan and the later plans', () => {
+    expect(planFootLabel(undefined)).toBe('Founding plan');
+    expect(planFootLabel('STUDIO')).toBe('Founding plan');
+    expect(planFootLabel('BRAND')).toBe('Brand plan');
+    expect(planFootLabel('HOUSE')).toBe('House plan');
+    expect(planFootLabel('ATELIER')).toBe('Atelier plan');
+  });
+});
+
 describe('pickForwardingAddress', () => {
   it('returns a registered forwarding address and does not invent one', () => {
     expect(pickForwardingAddress([])).toBeNull();
@@ -68,6 +78,30 @@ describe('pickForwardingAddress', () => {
       'pending@mill.example',
     );
     expect(pickForwardingAddress([account({ emailAddress: '  ' })])).toBeNull();
+  });
+
+  it('prefers thespindleapp.com and falls back to the old inbound host', () => {
+    expect(
+      pickForwardingAddress([
+        account({
+          id: 'old',
+          status: 'CONNECTED',
+          emailAddress: 'hollisandrow@in.spindle.app',
+          lastSyncAt: '2026-11-20T08:00:00.000Z',
+        }),
+        account({
+          id: 'new',
+          status: 'PENDING',
+          emailAddress: 'john@thespindleapp.com',
+          lastSyncAt: null,
+        }),
+      ]),
+    ).toBe('john@thespindleapp.com');
+    expect(
+      pickForwardingAddress([
+        account({ status: 'CONNECTED', emailAddress: 'hollisandrow@in.spindle.app' }),
+      ]),
+    ).toBe('hollisandrow@in.spindle.app');
   });
 
   it('shows the address that receives mail, not a personal address registered beside it', () => {

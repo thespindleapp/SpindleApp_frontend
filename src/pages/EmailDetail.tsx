@@ -4,6 +4,7 @@ import { api } from '../api';
 import { AttachmentGrid, AttachmentUpload } from '../components/AttachmentGrid';
 import { redeliveryNote } from '../lib/inbox';
 import { canRetryEmail } from '../lib/inbox-progress';
+import { isConfirmedCopy } from '../lib/inbox-view';
 import type { EmailDetail } from '../types';
 
 export function EmailDetailPage() {
@@ -75,10 +76,10 @@ export function EmailDetailPage() {
         <section className="panel">
           <div className="panel-head">
             <span>
-              {email.status === 'FAILED'
-                ? 'Could not read'
-                : email.duplicateVerdict === 'CONFIRMED'
-                  ? 'Confirmed duplicate'
+              {isConfirmedCopy(email)
+                ? 'Copy'
+                : email.status === 'FAILED'
+                  ? 'Could not read'
                   : redeliveryNote(email.redeliveryCount) && !email.issueReason
                     ? 'Sent again'
                     : 'Needs a look'}

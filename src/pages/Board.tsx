@@ -13,6 +13,7 @@ import {
   currentStageTone,
   legacyStageValue,
   stageDots,
+  newStyleFirst,
   styleCreatedFromEmail,
 } from '../lib/board';
 import { CURRENT_SEASON } from '../lib/empty';
@@ -41,6 +42,13 @@ type SortKey = 'styleNumber' | 'name' | 'quantity' | 'cost' | 'delivery' | 'stat
 type BoardLayout = 'gallery' | 'table';
 type BoardDensity = 'small' | 'medium' | 'large';
 type GroupBy = 'none' | 'fabric' | 'factoryName';
+
+type BoardGroup = {
+  key: string;
+  label: string | null;
+  hint?: string;
+  styles: StyleCard[];
+};
 type BoardColumn = { key: string; label: string; sort?: SortKey; width: string };
 
 const COLUMN_PRESETS: Record<string, RangeField[]> = {
@@ -76,6 +84,13 @@ function phoneNow() {
 function checkedText(field: StyleFieldView | undefined): string {
   if (!field || !isCheckedStatus(field.confirmationStatus)) return '';
   return String(field.confirmedValue ?? field.displayValue ?? '');
+}
+
+/** Blocked is counted from the value on the card, including one still waiting on Looks right. */
+function statusText(field: StyleFieldView | undefined): string {
+  if (!field || field.confirmationStatus === 'NOT_STATED' || field.confirmationStatus === 'REJECTED') return '';
+  if (isCheckedStatus(field.confirmationStatus)) return String(field.confirmedValue ?? field.displayValue ?? '');
+  return String(field.proposedValue ?? field.displayValue ?? '');
 }
 
 export function BoardPage() {
@@ -163,7 +178,7 @@ export function BoardPage() {
     let shipCount = 0;
     let attentionCount = 0;
     for (const style of styles) {
-      const styleStatus = checkedText(style.fields.status).toUpperCase();
+      const styleStatus = statusText(style.fields.status).toUpperCase();
       const confirmedStage = boardColumnForStyle(style);
       if (styleStatus === 'BLOCKED') blockedCount += 1;
       if (confirmedStage === 'SHIP' || styleStatus === 'SHIPPED') shipCount += 1;
@@ -211,6 +226,8 @@ export function BoardPage() {
         return true;
       })
       .sort((a, b) => {
+        const fresh = newStyleFirst(a, b);
+        if (fresh !== 0) return fresh;
         const number = (style: StyleCard, key: 'quantity' | 'cost') =>
           key === 'quantity' ? checkedNumber(style.fields.quantity) : checkedNumber(style.fields.costFob);
         if (sortKey === 'quantity' || sortKey === 'cost') {
@@ -244,7 +261,7 @@ export function BoardPage() {
   }, [styles, stageFilter, statusFilter, searchQuery, sortKey, sortAsc]);
 
   const checks = useMemo(() => outstandingChecks(filteredStyles), [filteredStyles]);
-  const groups = useMemo(() => groupStyles(filteredStyles, groupBy), [filteredStyles, groupBy]);
+  const groups = useMemo(() => boardGroups(filteredStyles, groupBy), [filteredStyles, groupBy]);
   const currentCheck = checks[checkIndex] ?? null;
 
   useEffect(() => {
@@ -705,13 +722,7 @@ export function BoardPage() {
                       {addressCopied ? 'Copied' : 'Copy'}
                     </button>
                   </div>
-                ) : forwardAddress === null ? (
-                  <Link className="btn btn-primary" to="/settings/email-connections">
-                    Register a forwarding address
-                  </Link>
-                ) : (
-                  <Link to="/settings/email-connections">Forwarding addresses</Link>
-                )}
+                ) : null}
               </div>
               <div className="empty-actions">
                 <div className="empty-action">
@@ -747,12 +758,7 @@ export function BoardPage() {
             <div className="range-groups">
               {groups.map((group) => (
                 <section key={group.key}>
-                  {group.label ? (
-                    <div className="range-group-head">
-                      <span>{group.label}</span>
-                      <span>{group.styles.length}</span>
-                    </div>
-                  ) : null}
+                  {group.label ? <GroupHead group={group} /> : null}
                   <div className="range-gallery">
                     {group.styles.map((style) => (
                       <article
@@ -781,14 +787,7 @@ export function BoardPage() {
             ) : (
               groups.map((group) => (
                 <section key={group.key}>
-                  {group.label ? (
-                    <div className="range-group-head">
-                      <span>{group.label}</span>
-                      <span>
-                        {group.styles.length} {group.styles.length === 1 ? 'style' : 'styles'}
-                      </span>
-                    </div>
-                  ) : null}
+                  {group.label ? <GroupHead group={group} counted /> : null}
                   {group.styles.map((style) => (
                     <PhoneStyleRow key={style.id} style={style} showField={showField} />
                   ))}
@@ -823,12 +822,7 @@ export function BoardPage() {
             ) : (
               groups.map((group) => (
                 <div key={group.key}>
-                  {group.label ? (
-                    <div className="range-group-head">
-                      <span>{group.label}</span>
-                      <span>{group.styles.length}</span>
-                    </div>
-                  ) : null}
+                  {group.label ? <GroupHead group={group} /> : null}
                   {group.styles.map((style) => (
                     <div className={`range-table-row ${selectedIds.has(style.id) ? 'is-selected' : ''}`} key={style.id}>
                       <div className="range-cell range-pin">
@@ -868,6 +862,10 @@ export function BoardPage() {
                 !
               </span>
               Emails disagree
+            </span>
+            <span>
+              <span className="range-new">New</span>
+              Created from an email. These styles are listed first.
             </span>
           </div>
         ) : null}
@@ -927,6 +925,7 @@ function PhoneStyleRow({ style, showField }: { style: StyleCard; showField: (fie
       <span className="range-phone-copy">
         <span className="range-phone-name">
           <span className="range-card-name range-clip">{title}</span>
+          {styleCreatedFromEmail(style) ? <NewMark /> : null}
           {style.needsConfirmationCount > 0 ? <span className="butter-pip" aria-hidden="true" /> : null}
         </span>
         <span className="range-phone-sub range-clip">
@@ -966,7 +965,7 @@ function GalleryCard({ style, showField }: { style: StyleCard; showField: (field
       </div>
       <div className="range-card-title">
         <span className="range-card-name range-clip">{title}</span>
-        {styleCreatedFromEmail(style) ? <span className="range-new">New</span> : null}
+        {styleCreatedFromEmail(style) ? <NewMark /> : null}
         {style.needsConfirmationCount > 0 ? (
           <span className="range-roll">
             <span className="butter-pip" aria-hidden="true" />
@@ -1035,8 +1034,8 @@ function TableCell({
           <span className="range-style-line">
             <span className="range-card-name range-clip" title={title}>
               {title}
-              {styleCreatedFromEmail(style) ? <span className="range-new">New</span> : null}
             </span>
+            {styleCreatedFromEmail(style) ? <NewMark /> : null}
             {style.needsConfirmationCount > 0 ? (
               <span className="range-roll">
                 <span className="butter-pip" aria-hidden="true" />
@@ -1244,8 +1243,39 @@ function EmptyMatch({ onReset }: { onReset: () => void }) {
   );
 }
 
-function groupStyles(styles: StyleCard[], groupBy: GroupBy) {
-  if (groupBy === 'none') return [{ key: 'all', label: null as string | null, styles }];
+function NewMark() {
+  return (
+    <span className="range-new" title="Created from an email">
+      New
+    </span>
+  );
+}
+
+function GroupHead({ group, counted = false }: { group: BoardGroup; counted?: boolean }) {
+  const count = counted
+    ? `${group.styles.length} ${group.styles.length === 1 ? 'style' : 'styles'}`
+    : String(group.styles.length);
+  return (
+    <div className={`range-group-head${group.key === 'new' ? ' is-new' : ''}`}>
+      <span className="range-group-title">
+        {group.label}
+        {group.hint ? <span className="range-group-hint">{group.hint}</span> : null}
+      </span>
+      <span>{count}</span>
+    </div>
+  );
+}
+
+function boardGroups(styles: StyleCard[], groupBy: GroupBy): BoardGroup[] {
+  const fresh = styles.filter((style) => styleCreatedFromEmail(style));
+  const rest = styles.filter((style) => !styleCreatedFromEmail(style));
+  const groups = groupStyles(rest, groupBy).filter((group) => group.styles.length > 0);
+  if (fresh.length === 0) return groups;
+  return [{ key: 'new', label: 'New', hint: 'Created from an email', styles: fresh }, ...groups];
+}
+
+function groupStyles(styles: StyleCard[], groupBy: GroupBy): BoardGroup[] {
+  if (groupBy === 'none') return [{ key: 'all', label: null, styles }];
   const buckets = new Map<string, StyleCard[]>();
   for (const style of styles) {
     const label = groupLabel(style, groupBy);

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { SupplierMark } from '../components/EmptyMarks';
 import { supplierForwardMessage } from '../lib/empty';
@@ -70,8 +69,6 @@ export function SuppliersPage() {
           <p>The first email from a new factory creates its row here, with the contact, the styles they make and how quickly they reply.</p>
           {forwardAddress ? (
             <p>Want emails to arrive without forwarding? Ask suppliers to copy in {forwardAddress}.</p>
-          ) : forwardAddress === null ? (
-            <p>Want emails to arrive without forwarding? Register a forwarding address and ask suppliers to copy it in.</p>
           ) : null}
         </div>
         <div className="supplier-message">
@@ -91,10 +88,6 @@ export function SuppliersPage() {
               </span>
               <span>Thank you</span>
             </div>
-          ) : forwardAddress === null ? (
-            <Link className="btn btn-secondary" to="/settings/email-connections">
-              Register a forwarding address
-            </Link>
           ) : null}
         </div>
       </section>

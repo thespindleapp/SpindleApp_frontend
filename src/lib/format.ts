@@ -201,7 +201,34 @@ export function blocksGbp(currency: unknown): boolean {
   return false;
 }
 
+const STAGE_FACT_LABELS: Record<string, string> = {
+  TECH_PACK: 'Tech Pack',
+  TP: 'Tech Pack',
+  COSTING: 'Costing',
+  CT: 'Costing',
+  LAB_DIP: 'Lab Dip',
+  LD: 'Lab Dip',
+  STRIKE_OFF: 'Strike-off',
+  SO: 'Strike-off',
+  FIT_SAMPLE: 'Fit Sample',
+  FS: 'Fit Sample',
+  PROTO: 'Fit Sample',
+  RSS: 'Fit Sample',
+  SMS: 'Fit Sample',
+  PP: 'PP Sample',
+  BRS: 'PP Sample',
+  TOP: 'Top-of-Production',
+  BULK: 'Bulk',
+  BK: 'Bulk',
+  SHIP: 'Ship',
+  SH: 'Ship',
+};
+
 export function formatFactValue(field: string, value: unknown, currency?: unknown) {
+  if (field === 'stage' && typeof value === 'string') {
+    const label = STAGE_FACT_LABELS[value.trim().toUpperCase()];
+    if (label) return label;
+  }
   if (field === 'costFob' && !blocksGbp(currency)) return formatGbp(value);
   return formatFieldValue(value);
 }

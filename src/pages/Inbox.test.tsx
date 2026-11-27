@@ -8,6 +8,7 @@ import type { InboxEmail } from '../lib/inbox';
 import { InboxPage } from './Inbox';
 
 vi.mock('../api', () => ({
+  getWorkspaceId: vi.fn(() => 'ws-1'),
   api: {
     listInboxEmails: vi.fn(),
     listConfirmations: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock('../api', () => ({
       complete: false,
       state: 'empty',
       needsYou: 0,
+      needsYouEmailIds: [],
       openDuplicates: 0,
     }),
     reprocessEmail: vi.fn(),
@@ -84,6 +86,7 @@ const idleProgress = {
   complete: false,
   state: 'empty' as const,
   needsYou: 0,
+  needsYouEmailIds: [] as string[],
   openDuplicates: 0,
   batch: null,
 };
@@ -132,7 +135,6 @@ const proposal: ConfirmationRow = {
 
 describe('Inbox', () => {
   it('shows a pending proposal and does not list it from Use this style', async () => {
-    const user = userEvent.setup();
     vi.mocked(api.listInboxEmails).mockResolvedValue([received]);
     vi.mocked(api.listConfirmations).mockResolvedValue([proposal]);
     vi.mocked(api.listBrands).mockResolvedValue([{ id: 'brand-1', name: 'North', slug: 'north' }]);
@@ -146,11 +148,11 @@ describe('Inbox', () => {
 
     expect((await screen.findAllByRole('link', { name: 'Style 3401069' })).length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: 'New from email' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Use this style' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use this style' })).toBeNull();
+    expect(screen.getByText('3401069')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Not about a style' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add to Range Board' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Use this style' }));
-    expect(api.confirm).toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
     expect(api.listStyleOnBoard).not.toHaveBeenCalled();
     expect(api.createStyleFromEmail).not.toHaveBeenCalled();
   });
@@ -179,7 +181,8 @@ describe('Inbox', () => {
     expect(await screen.findByRole('button', { name: 'Needs you · 3' })).toBeTruthy();
     expect(screen.getByText('3 need you')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Needs you · 3' }));
-    expect(await screen.findByRole('heading', { name: 'Nothing needs you' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '3 emails need you' })).toBeTruthy();
+    expect(screen.getByText('Those emails are not in the messages loaded here.')).toBeTruthy();
   });
 
   it('opens a filed style without an add-to-board action', async () => {
@@ -238,8 +241,8 @@ describe('Inbox', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole('heading', { name: /No emails yet/ })).toBeTruthy();
-    expect(screen.getByText(/Register a forwarding address to start listening/)).toBeTruthy();
-    expect(await screen.findByRole('link', { name: 'Register a forwarding address' })).toBeTruthy();
+    expect(screen.queryByText(/Register a forwarding address/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Register a forwarding address' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Set up filter' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Set up filter' })).toBeNull();
     expect(screen.queryByText(/in\.spindle\.app/)).toBeNull();
@@ -281,7 +284,8 @@ describe('Inbox', () => {
       await vi.advanceTimersByTimeAsync(4000);
     });
 
-    expect(await screen.findByRole('button', { name: 'Use this style' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use this style' })).toBeNull();
+    expect(screen.getByText('3401069')).toBeTruthy();
     expect(screen.queryByText('Reading')).toBeNull();
     expect(screen.queryByRole('heading', { name: /No emails yet/ })).toBeNull();
     vi.useRealTimers();
@@ -324,6 +328,18 @@ describe('Inbox', () => {
       receivedAt: '2026-10-22T09:00:00.000Z',
     };
     vi.mocked(api.listInboxEmails).mockResolvedValue([open, filed]);
+    vi.mocked(api.inboxProgress).mockResolvedValue({
+      ...idleProgress,
+      received: 2,
+      processed: 1,
+      review: 1,
+      progress: 1,
+      active: false,
+      complete: true,
+      state: 'completed',
+      needsYou: 1,
+      needsYouEmailIds: ['email-open'],
+    });
     vi.mocked(api.listConfirmations).mockResolvedValue([
       proposal,
       {
@@ -432,7 +448,7 @@ describe('Inbox', () => {
     expect(screen.queryByRole('option', { name: /Sam/ })).toBeNull();
   });
 
-  it('shows a provider redelivery and keeps a failed copy in Needs you', async () => {
+  it('labels a genuine copy, links it to the original, and leaves it out of Needs you', async () => {
     const user = userEvent.setup();
     const body = 'PP sample is approved. Ex-factory is now 14 Feb.';
     const original: InboxEmail = {
@@ -470,7 +486,12 @@ describe('Inbox', () => {
     };
     vi.mocked(api.listInboxEmails).mockResolvedValue([failed, healthy, original]);
     vi.mocked(api.listConfirmations).mockResolvedValue([]);
-    vi.mocked(api.inboxProgress).mockResolvedValue({ ...idleProgress, received: 3, needsYou: 1 });
+    vi.mocked(api.inboxProgress).mockResolvedValue({
+      ...idleProgress,
+      received: 3,
+      needsYou: 0,
+      needsYouEmailIds: [],
+    });
 
     render(
       <MemoryRouter>
@@ -480,14 +501,67 @@ describe('Inbox', () => {
 
     expect((await screen.findAllByText('Your mail provider sent this message again 2 times.')).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('option')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Needs you · 1' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Needs you · 1' }));
-    expect(screen.getByRole('option', { name: /Iris/ })).toBeTruthy();
-    expect(screen.getByText(/Also forwarded by Sam/)).toBeTruthy();
+    expect(screen.getByText(/Copy · Also forwarded by Sam/)).toBeTruthy();
     expect(screen.getAllByText(/Could not read/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Copy · Also forwarded by Ada/)).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Open the original' }).every((link) => link.getAttribute('href') === '/emails/email-original')).toBe(true);
     expect(screen.getByRole('link', { name: 'Open that delivery' }).getAttribute('href')).toBe('/emails/email-failed-copy');
-    expect(screen.getByText(/Also forwarded by Ada/)).toBeTruthy();
-    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Needs you · 0' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Needs you · 0' }));
+    expect(screen.getByRole('heading', { name: 'Nothing needs you' })).toBeTruthy();
+    expect(screen.queryByRole('option')).toBeNull();
+  });
+
+  it('shows Copy on a confirmed copy and keeps Try again for an ordinary failure', async () => {
+    const user = userEvent.setup();
+    const copy: InboxEmail = {
+      ...received,
+      id: 'email-copy',
+      subject: 'Same letter again',
+      status: 'FAILED',
+      issueKind: 'PARSE_FAILURE',
+      issueReason: 'The scan could not be read.',
+      duplicateOfEmailId: 'email-original',
+      duplicateVerdict: 'CONFIRMED',
+      style: null,
+      receivedAt: '2026-10-22T15:00:00.000Z',
+    };
+    const failed: InboxEmail = {
+      ...received,
+      id: 'email-failed',
+      subject: 'Unreadable scan',
+      status: 'FAILED',
+      issueKind: 'PARSE_FAILURE',
+      issueReason: 'The parser stopped on this message.',
+      style: null,
+      receivedAt: '2026-10-21T09:00:00.000Z',
+    };
+    vi.mocked(api.listInboxEmails).mockResolvedValue([copy, failed]);
+    vi.mocked(api.listConfirmations).mockResolvedValue([]);
+    vi.mocked(api.inboxProgress).mockResolvedValue({
+      ...idleProgress,
+      received: 2,
+      needsYou: 1,
+      needsYouEmailIds: ['email-failed'],
+    });
+    vi.mocked(api.reprocessEmail).mockResolvedValue({ queued: true, emailId: 'email-failed' });
+
+    render(
+      <MemoryRouter>
+        <InboxPage />
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findAllByText('Copy')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Copy\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the original' }).getAttribute('href')).toBe('/emails/email-original');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    await user.click(screen.getByRole('option', { name: /Unreadable scan/ }));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(api.reprocessEmail).toHaveBeenCalledWith('email-failed');
   });
 
   it('moves through exceptions with J and K and leaves text fields alone', async () => {
@@ -516,6 +590,12 @@ describe('Inbox', () => {
       ],
     };
     vi.mocked(api.listInboxEmails).mockResolvedValue([open, failed]);
+    vi.mocked(api.inboxProgress).mockResolvedValue({
+      ...idleProgress,
+      received: 2,
+      needsYou: 2,
+      needsYouEmailIds: ['email-open', 'email-failed'],
+    });
     vi.mocked(api.listConfirmations).mockResolvedValue([{ ...proposal, emailId: 'email-open' }]);
     vi.mocked(api.listBrands).mockResolvedValue([{ id: 'brand-1', name: 'North', slug: 'north' }]);
 
@@ -544,6 +624,7 @@ describe('Inbox', () => {
   });
 
   it('shows style-draft matches without filing the email', async () => {
+    const user = userEvent.setup();
     const open: InboxEmail = {
       ...received,
       id: 'email-match',
@@ -589,6 +670,8 @@ describe('Inbox', () => {
     expect((await screen.findAllByText('Which style?')).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'This style' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Not about a style' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'This style' }));
+    expect(api.assignEmailStyle).toHaveBeenCalledWith('email-match', { styleId: 'style-9' });
     expect(screen.queryByText('12.51')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Not a style' })).toBeNull();
     expect(api.confirm).not.toHaveBeenCalled();
@@ -621,6 +704,7 @@ describe('Inbox', () => {
       complete: true,
       state: 'completed_with_errors',
       needsYou: 10,
+      needsYouEmailIds: ['email-failed'],
       openDuplicates: 0,
     });
     vi.mocked(api.reprocessEmail).mockResolvedValue({ queued: true, emailId: 'email-failed' });
@@ -658,6 +742,7 @@ describe('Inbox', () => {
       complete: true,
       state: 'completed_with_errors',
       needsYou: 7,
+      needsYouEmailIds: [],
       openDuplicates: 0,
       batch: {
         id: 'batch-live',
@@ -715,6 +800,7 @@ describe('Inbox', () => {
       complete: true,
       state: 'completed_with_errors',
       needsYou: 9,
+      needsYouEmailIds: [],
       openDuplicates: 0,
       batch: {
         id: 'batch-done',
@@ -766,6 +852,7 @@ describe('Inbox', () => {
       complete: true,
       state: 'completed' as const,
       needsYou: 0,
+      needsYouEmailIds: [] as string[],
       openDuplicates: 0,
       batch: {
         id: 'batch-idle',
@@ -846,5 +933,75 @@ describe('Inbox', () => {
     });
     expect(vi.mocked(api.inboxProgress).mock.calls.length).toBe(callsWhileMounted);
     vi.useRealTimers();
+  });
+
+  it('shows the backend Needs you set instead of recounting loaded exceptions', async () => {
+    const user = userEvent.setup();
+    const quiet: InboxEmail = {
+      ...received,
+      id: 'email-quiet',
+      subject: 'Filed cleanly',
+      status: 'PARSED',
+      style: { id: 'style-1', styleNumber: 'HS-1', name: 'Sun', listedAt: '2026-10-01T00:00:00.000Z' },
+    };
+    const failed: InboxEmail = {
+      ...received,
+      id: 'email-failed',
+      subject: 'Unreadable scan',
+      status: 'FAILED',
+      style: null,
+      receivedAt: '2026-10-24T09:00:00.000Z',
+    };
+    vi.mocked(api.listInboxEmails).mockResolvedValue([quiet, failed]);
+    vi.mocked(api.listConfirmations).mockResolvedValue([]);
+    vi.mocked(api.inboxProgress).mockResolvedValue({
+      ...idleProgress,
+      received: 4,
+      processed: 2,
+      failed: 1,
+      progress: 1,
+      active: false,
+      complete: true,
+      state: 'completed',
+      needsYou: 2,
+      needsYouEmailIds: ['email-quiet', 'email-outside'],
+    });
+
+    render(
+      <MemoryRouter>
+        <InboxPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Needs you · 2' })).toBeTruthy();
+    expect(screen.getByText('· 2 need you')).toBeTruthy();
+    expect(screen.getByText('2 need you')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Needs you · 1' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Needs you · 2' }));
+    expect(screen.getByRole('option', { name: /Filed cleanly/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Unreadable scan/ })).toBeNull();
+    expect(screen.getByText('This email still needs you.')).toBeTruthy();
+  });
+
+  it('does not invent a Needs you count when progress fails', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listInboxEmails).mockResolvedValue([
+      { ...received, id: 'email-failed', subject: 'Unreadable scan', status: 'FAILED', style: null },
+    ]);
+    vi.mocked(api.listConfirmations).mockResolvedValue([]);
+    vi.mocked(api.inboxProgress).mockRejectedValue(new Error('progress down'));
+
+    render(
+      <MemoryRouter>
+        <InboxPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('The Needs you count could not be loaded.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Needs you' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Needs you · \d/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Needs you' }));
+    expect(screen.getByRole('heading', { name: 'Needs you is unavailable' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Unreadable scan/ })).toBeNull();
   });
 });

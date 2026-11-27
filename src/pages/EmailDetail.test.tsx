@@ -133,6 +133,51 @@ describe('Email detail', () => {
     expect(await screen.findByText('No attachments.')).toBeTruthy();
   });
 
+  it('labels a confirmed copy and does not offer Try again', async () => {
+    vi.mocked(api.getEmail).mockResolvedValue(
+      email({
+        status: 'PARSED',
+        duplicateOfEmailId: 'email-original',
+        duplicateVerdict: 'CONFIRMED',
+        issueReason: null,
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/emails/email-1']}>
+        <Routes>
+          <Route path="/emails/:emailId" element={<EmailDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Copy')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the original email' }).getAttribute('href')).toBe('/emails/email-original');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('keeps a failed confirmed copy linked and does not offer Try again', async () => {
+    vi.mocked(api.getEmail).mockResolvedValue(
+      email({
+        status: 'FAILED',
+        issueKind: 'PARSE_FAILURE',
+        issueReason: 'The parser stopped on this message.',
+        duplicateOfEmailId: 'email-original',
+        duplicateVerdict: 'CONFIRMED',
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/emails/email-1']}>
+        <Routes>
+          <Route path="/emails/:emailId" element={<EmailDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Copy')).toBeTruthy();
+    expect(screen.getByText('The parser stopped on this message.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the original email' }).getAttribute('href')).toBe('/emails/email-original');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(api.reprocessEmail).not.toHaveBeenCalled();
+  });
+
   it('keeps a failed email on screen and can queue it again', async () => {
     const user = userEvent.setup();
     vi.mocked(api.getEmail).mockResolvedValue(

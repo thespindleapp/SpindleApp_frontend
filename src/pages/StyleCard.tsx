@@ -31,7 +31,31 @@ import { AttachmentGrid, AttachmentUpload } from '../components/AttachmentGrid';
 import { isImageAttachment, mergeAttachments, uniqueAttachmentsFromEmails } from '../lib/attachments';
 import type { FieldRevision, StyleCard, StyleEmail, StyleFieldView } from '../types';
 
-const KEY_FIELDS = ['color', 'fabric', 'deliveryDate', 'quantity', 'costFob', 'currency', 'season', 'factoryName'] as const;
+const KEY_FIELDS = ['color', 'sizeRange', 'fabric', 'deliveryDate', 'quantity', 'costFob', 'currency', 'season', 'factoryName'] as const;
+
+/** Name is the title, status is the badge, stage is the timeline. They are not key details. */
+const OFF_KEY_DETAILS = new Set(['name', 'status', 'stage', 'styleNumber', 'brand']);
+
+function withCheckedField(style: StyleCard, checked: Map<string, unknown>): StyleCard {
+  if (checked.size === 0) return style;
+  const fields = { ...style.fields };
+  for (const [name, value] of checked) {
+    const field = fields[name];
+    if (!field) continue;
+    if (!isActionableConfirmationStatus(field.confirmationStatus)) {
+      checked.delete(name);
+      continue;
+    }
+    const nextValue = value ?? field.proposedValue ?? field.displayValue;
+    fields[name] = {
+      ...field,
+      confirmationStatus: 'CONFIRMED',
+      confirmedValue: nextValue,
+      displayValue: nextValue,
+    };
+  }
+  return { ...style, fields };
+}
 
 const STAGE_CODES: Record<(typeof STAGE_COLUMNS)[number], string> = {
   TECH_PACK: 'TP',
@@ -86,11 +110,12 @@ export function StyleCardPage() {
   const [forwardAddress, setForwardAddress] = useState<string | null | undefined>(undefined);
   const [addressCopied, setAddressCopied] = useState(false);
   const copiedTimer = useRef<number | null>(null);
+  const checkedFields = useRef(new Map<string, unknown>());
 
   async function load() {
     if (!styleId) return;
     const next = await api.getStyle(styleId);
-    setStyle(next);
+    setStyle(withCheckedField(next, checkedFields.current));
     try {
       const linkedEmails = await api.listEmails({ styleId, limit: 50 });
       setEmails(linkedEmails);
@@ -101,6 +126,15 @@ export function StyleCardPage() {
     } finally {
       setEmailsLoaded(true);
     }
+  }
+
+  function noteChecked(field: StyleFieldView | undefined) {
+    if (field) {
+      checkedFields.current.set(field.field, field.proposedValue ?? field.confirmedValue ?? field.displayValue);
+      setExpandedField((open) => (open === field.field ? null : open));
+      setStyle((current) => (current ? withCheckedField(current, checkedFields.current) : current));
+    }
+    void load();
   }
 
   useEffect(() => {
@@ -269,7 +303,10 @@ export function StyleCardPage() {
   const costFact = displayFact(costField, { money: true, currency: style.fields.currency });
   const deliveryFact = displayFact(deliveryField);
   const uncheckedCount = [millFact, colorFact, fabricFact, deliveryFact, quantityFact, costFact].filter((fact) => fact.unchecked).length;
-  const extraChecks = pendingFields.filter((fieldView) => fieldView.field !== 'brand' && !KEY_FIELDS.includes(fieldView.field as (typeof KEY_FIELDS)[number]));
+  const extraChecks = pendingFields.filter(
+    (fieldView) => !OFF_KEY_DETAILS.has(fieldView.field) && !KEY_FIELDS.includes(fieldView.field as (typeof KEY_FIELDS)[number]),
+  );
+  const detailLabel = `${detailChecks.length} ${detailChecks.length === 1 ? 'detail' : 'details'}`;
   const fileCount = attachments.length;
   const emailCount = emails.length;
 
@@ -285,19 +322,21 @@ export function StyleCardPage() {
       <div className="wrap">
         {styleCreatedFromEmail(style) && bannerOpen ? (
           <div className="email-origin" role="status">
+            <span className="email-origin-dot" aria-hidden="true" />
             <div>
               <p>Created from an email{originWhen ? ` on ${originWhen}` : ''}. Check the details below.</p>
               <p className="email-origin-note">
-                Checks supplier, colourways, fabric and ex-factory date. Quantity and unit cost are checked one at a time.
+                {detailChecks.length > 0 ? `Check ${detailLabel} checks supplier, colourways, fabric and ex-factory date. ` : ''}
+                Quantity and unit cost are checked one at a time.
               </p>
             </div>
             <div className="email-origin-actions">
               {detailChecks.length > 0 ? (
                 <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void checkDetails()}>
-                  Check {detailChecks.length} {detailChecks.length === 1 ? 'detail' : 'details'}
+                  Check {detailLabel}
                 </button>
               ) : null}
-              <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void markNotAStyle()}>
+              <button className="btn email-origin-dismiss" type="button" disabled={busy} onClick={() => void markNotAStyle()}>
                 Not a style
               </button>
               <button className="email-origin-close" type="button" aria-label="Dismiss" onClick={() => setBannerOpen(false)}>
@@ -344,7 +383,9 @@ export function StyleCardPage() {
                 {millFact.text !== '—' ? <span>mill {millFact.text}</span> : null}
                 {styleCreatedFromEmail(style) ? <span>new from email</span> : null}
                 <span>
-                  {emailCount} {emailCount === 1 ? 'email' : 'emails'}, {fileCount} {fileCount === 1 ? 'file' : 'files'}
+                  {emailsFailed
+                    ? 'Emails could not be loaded'
+                    : `${emailCount} ${emailCount === 1 ? 'email' : 'emails'}, ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`}
                 </span>
               </>
             )}
@@ -392,10 +433,11 @@ export function StyleCardPage() {
                   <p>The flat from your tech pack shows here. Drop a file or forward the tech pack email.</p>
                 </div>
               ) : (
-                <>
-                  <StylePhoto attachment={heroAttachment} name={styleTitle(style)} />
-                  <p className="style-flat-note">Flat · {heroAttachment?.filename ?? style.styleNumber}</p>
-                </>
+                <StylePhoto
+                  attachment={heroAttachment}
+                  name={styleTitle(style)}
+                  caption={`Flat · ${heroAttachment?.filename ?? style.styleNumber}`}
+                />
               )}
               <div className="timeline-steps" aria-label={`Nine stages, currently ${checkedStageLabel}`}>
                 {STAGE_COLUMNS.map((stg) => {
@@ -454,28 +496,26 @@ export function StyleCardPage() {
                 {pendingFields.some((fieldView) => fieldView.field !== 'brand') ? <span className="sr-only">To check</span> : null}
               </div>
               <div className="facts-row">
-                {supplier || millFact.text !== '—' ? (
-                  <KeyRow
-                    label="Supplier"
-                    fieldView={style.fields.factoryName}
-                    open={expandedField === 'factoryName'}
-                    onToggle={() => setExpandedField(expandedField === 'factoryName' ? null : 'factoryName')}
-                    revisions={historyByField.get('factoryName') ?? []}
-                    onChanged={() => void load()}
-                    currency={style.fields.currency}
-                  >
-                    <FactValue fact={supplier ? { text: supplier, unchecked: millFact.unchecked || millFact.text === '—', disagree: millFact.disagree } : millFact} />
-                    {supplier && millFact.text !== '—' ? <span> · mill {millFact.text}</span> : null}
-                    <FactNote fact={millFact.unchecked || millFact.text === '—' ? { ...millFact, unchecked: true } : millFact} fieldView={style.fields.factoryName} detail={notedWhen(style.fields.factoryName) ? `email ${notedWhen(style.fields.factoryName)}` : undefined} />
-                  </KeyRow>
-                ) : null}
+                <KeyRow
+                  label="Supplier"
+                  fieldView={style.fields.factoryName}
+                  open={expandedField === 'factoryName'}
+                  onToggle={() => setExpandedField(expandedField === 'factoryName' ? null : 'factoryName')}
+                  revisions={historyByField.get('factoryName') ?? []}
+                  onChanged={() => noteChecked(style.fields.factoryName)}
+                  currency={style.fields.currency}
+                >
+                  <FactValue fact={supplier ? { text: supplier, unchecked: millFact.unchecked || millFact.text === '—', disagree: millFact.disagree } : millFact} />
+                  {supplier && millFact.text !== '—' ? <span> · mill {millFact.text}</span> : null}
+                  <FactNote fact={millFact.unchecked || (supplier && millFact.text === '—') ? { ...millFact, unchecked: true } : millFact} fieldView={style.fields.factoryName} detail={notedWhen(style.fields.factoryName) ? `email ${notedWhen(style.fields.factoryName)}` : undefined} />
+                </KeyRow>
                 <KeyRow
                   label="Colourways"
                   fieldView={colorField}
                   open={expandedField === 'color'}
                   onToggle={() => setExpandedField(expandedField === 'color' ? null : 'color')}
                   revisions={historyByField.get('color') ?? []}
-                  onChanged={() => void load()}
+                  onChanged={() => noteChecked(colorField)}
                   currency={style.fields.currency}
                 >
                   {colourSwatches.length > 0 ? (
@@ -494,7 +534,7 @@ export function StyleCardPage() {
                   open={expandedField === 'fabric'}
                   onToggle={() => setExpandedField(expandedField === 'fabric' ? null : 'fabric')}
                   revisions={historyByField.get('fabric') ?? []}
-                  onChanged={() => void load()}
+                  onChanged={() => noteChecked(style.fields.fabric)}
                   currency={style.fields.currency}
                 >
                   <FactValue fact={fabricFact} />
@@ -506,7 +546,7 @@ export function StyleCardPage() {
                   open={expandedField === 'deliveryDate'}
                   onToggle={() => setExpandedField(expandedField === 'deliveryDate' ? null : 'deliveryDate')}
                   revisions={historyByField.get('deliveryDate') ?? []}
-                  onChanged={() => void load()}
+                  onChanged={() => noteChecked(deliveryField)}
                   currency={style.fields.currency}
                 >
                   <FactValue fact={deliveryFact} />
@@ -518,7 +558,7 @@ export function StyleCardPage() {
                   open={expandedField === 'quantity'}
                   onToggle={() => setExpandedField(expandedField === 'quantity' ? null : 'quantity')}
                   revisions={historyByField.get('quantity') ?? []}
-                  onChanged={() => void load()}
+                  onChanged={() => noteChecked(quantityField)}
                   currency={style.fields.currency}
                 >
                   <FactValue fact={{ ...quantityFact, text: quantityFact.text === '—' ? '—' : `${quantityFact.text} pcs` }} />
@@ -530,7 +570,7 @@ export function StyleCardPage() {
                   open={expandedField === 'costFob'}
                   onToggle={() => setExpandedField(expandedField === 'costFob' ? null : 'costFob')}
                   revisions={historyByField.get('costFob') ?? []}
-                  onChanged={() => void load()}
+                  onChanged={() => noteChecked(costField)}
                   currency={style.fields.currency}
                 >
                   <FactValue fact={{ ...costFact, text: costFact.text === '—' ? '—' : `${costFact.text} FOB` }} />
@@ -562,7 +602,7 @@ export function StyleCardPage() {
                     open={expandedField === 'season'}
                     onToggle={() => setExpandedField(expandedField === 'season' ? null : 'season')}
                     revisions={historyByField.get('season') ?? []}
-                    onChanged={() => void load()}
+                    onChanged={() => noteChecked(style.fields.season)}
                     currency={style.fields.currency}
                   >
                     <FactValue fact={seasonFact} />
@@ -580,7 +620,7 @@ export function StyleCardPage() {
                       open={expandedField === fieldView.field}
                       onToggle={() => setExpandedField(expandedField === fieldView.field ? null : fieldView.field)}
                       revisions={historyByField.get(fieldView.field) ?? []}
-                      onChanged={() => void load()}
+                      onChanged={() => noteChecked(fieldView)}
                       currency={style.fields.currency}
                     >
                       <FactValue fact={displayFact(fieldView, { money: fieldView.field === 'costFob', currency: style.fields.currency })} />
@@ -605,10 +645,6 @@ export function StyleCardPage() {
                     <button type="button" className="btn btn-secondary" onClick={() => void copyForwardingAddress()}>
                       {addressCopied ? 'Copied' : `Copy ${forwardAddress}`}
                     </button>
-                  ) : forwardAddress === null ? (
-                    <Link className="btn btn-secondary" to="/settings/email-connections">
-                      Register a forwarding address
-                    </Link>
                   ) : null}
                   <AttachmentUpload onFiles={uploadFiles} />
                 </section>
@@ -664,10 +700,19 @@ export function StyleCardPage() {
           <div className="style-check-bar">
             <span>
               <span className="butter-pip" aria-hidden="true" />
-              {uncheckedCount} {uncheckedCount === 1 ? 'value' : 'values'} not checked yet
+              {styleCreatedFromEmail(loaded) && detailChecks.length > 0
+                ? 'Then quantity and cost, one at a time'
+                : `${uncheckedCount} ${uncheckedCount === 1 ? 'value' : 'values'} not checked yet`}
             </span>
-            <button type="button" onClick={() => openFirstUnchecked()}>
-              Check all {uncheckedCount}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (styleCreatedFromEmail(loaded) && detailChecks.length > 0) void checkDetails();
+                else openFirstUnchecked();
+              }}
+            >
+              {styleCreatedFromEmail(loaded) && detailChecks.length > 0 ? `Check ${detailLabel}` : `Check all ${uncheckedCount}`}
             </button>
           </div>
         ) : null}
@@ -683,10 +728,9 @@ function FactValue({ fact }: { fact: { text: string; unchecked: boolean; disagre
         <span className="range-disagree" title="Emails disagree">
           !
         </span>
-      ) : fact.unchecked ? (
-        <span className="butter-pip" aria-hidden="true" />
       ) : null}
       {fact.text}
+      {fact.unchecked && !fact.disagree ? <span className="butter-pip" aria-hidden="true" /> : null}
     </span>
   );
 }
@@ -703,7 +747,7 @@ function FactNote({
   if (fact.disagree && fieldView) {
     return <small>Emails disagree · {formatFieldValue(fieldView.proposedValue)} from email</small>;
   }
-  if (fact.unchecked) return <small>Not checked yet{detail ? ` · ${detail}` : ''}</small>;
+  if (fact.unchecked) return <small>Not checked{detail ? ` · ${detail}` : ''}</small>;
   return null;
 }
 
@@ -788,9 +832,11 @@ function EmailList({ emails, failed, supplier }: { emails: StyleEmail[]; failed:
 function StylePhoto({
   attachment,
   name,
+  caption,
 }: {
   attachment: { id: string; emailId: string | null; filename: string } | null;
   name: string;
+  caption: string;
 }) {
   const [url, setUrl] = useState<string | null>(null);
 
@@ -821,6 +867,7 @@ function StylePhoto({
     return (
       <div className="style-flat-drawing" title="Garment flat">
         <GarmentMark name={name} />
+        <p className="style-flat-note">{caption}</p>
       </div>
     );
   }
@@ -828,6 +875,7 @@ function StylePhoto({
   return (
     <div className="style-flat-drawing has-photo">
       <img src={url} alt={attachment?.filename ?? name} />
+      <p className="style-flat-note">{caption}</p>
     </div>
   );
 }
@@ -1000,10 +1048,6 @@ function EmptyMailNote({
         <button type="button" className="btn btn-secondary" onClick={onCopy}>
           {copied ? 'Copied' : `Copy ${address}`}
         </button>
-      ) : address === null ? (
-        <Link className="btn btn-secondary" to="/settings/email-connections">
-          Register a forwarding address
-        </Link>
       ) : null}
     </section>
   );

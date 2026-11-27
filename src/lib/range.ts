@@ -1,5 +1,5 @@
 import type { StyleCard, StyleFieldView } from '../types';
-import { blocksGbp, hasOutstandingProposal, isCheckedStatus, formatFieldValue, formatGbpFromMinor, formatMoneyAmount, moneyMinorUnits, revisionLabel } from './format';
+import { blocksGbp, hasOutstandingProposal, isCheckedStatus, formatFactValue, formatGbpFromMinor, moneyMinorUnits, revisionLabel } from './format';
 
 /** Fields a style card can actually carry. Not prototype columns such as drop, mill, or target cost. */
 export const RANGE_FIELDS = [
@@ -129,12 +129,12 @@ export function displayFact(
   if (isCheckedStatus(field.confirmationStatus)) {
     const value = field.confirmedValue ?? field.displayValue;
     if (value == null || value === '') return { text: '—', unchecked: hasOutstandingProposal(field), disagree };
-    const text = options.money ? formatMoneyAmount(value, options.currency) : formatFieldValue(value);
+    const text = formatFactValue(field.field, value, options.currency);
     return { text, unchecked: hasOutstandingProposal(field), disagree };
   }
   const raw = field.proposedValue ?? field.displayValue;
   if (raw == null || raw === '') return { text: '—', unchecked: false, disagree: false };
-  const text = options.money ? formatMoneyAmount(raw, options.currency) : formatFieldValue(raw);
+  const text = formatFactValue(field.field, raw, options.currency);
   if (text === '—') return { text: '—', unchecked: false, disagree: false };
   return { text, unchecked: true, disagree };
 }

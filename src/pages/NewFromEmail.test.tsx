@@ -141,8 +141,7 @@ describe('New from email', () => {
     expect(api.createStyleFromEmail).not.toHaveBeenCalled();
   });
 
-  it('lets the user type a style number when identity is missing', async () => {
-    const user = userEvent.setup();
+  it('does not offer create when the draft cannot create, including a missing style number', async () => {
     vi.mocked(api.listBrands).mockResolvedValue([{ id: 'brand-1', name: 'North', slug: 'north' }]);
     vi.mocked(api.getStyleDraft).mockResolvedValue(
       draft({
@@ -158,19 +157,12 @@ describe('New from email', () => {
         },
       }),
     );
-    vi.mocked(api.createStyleFromEmail).mockResolvedValue({
-      style: { id: 'style-new', styleNumber: '9991111', name: '9991111', fields: {}, needsConfirmationCount: 0 },
-      emailId: 'email-1',
-      styleId: 'style-new',
-    } as never);
 
     renderPage();
-    const number = await screen.findByLabelText('Style number');
-    await user.type(number, '9991111');
-    await user.click(screen.getByRole('button', { name: 'Create style from email' }));
-    expect(api.createStyleFromEmail).toHaveBeenCalledWith(
-      'email-1',
-      expect.objectContaining({ styleNumber: '9991111', brandId: 'brand-1' }),
-    );
+
+    expect(await screen.findByText('A style number is required before this style can be saved.')).toBeTruthy();
+    expect(screen.queryByLabelText('Style number')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create style from email' })).toBeNull();
+    expect(api.createStyleFromEmail).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import { RANGE_COUNT_EVENT } from '../lib/range-count';
 import {
   initials,
   pickForwardingAddress,
+  planFootLabel,
   roleLabel,
   TEAM_COUNT_EVENT,
   workspaceForSession,
@@ -25,9 +26,11 @@ const TAB_ICONS = {
 
 type ShellAccount = {
   initials: string;
+  firstName: string;
   name: string;
   email: string;
   role: string;
+  planLabel: string;
   workspaceName: string;
 };
 
@@ -154,9 +157,11 @@ export function AppShell() {
         const name = [firstName, lastName].filter(Boolean).join(' ') || meResult.value.user.email;
         setAccount({
           initials: initials(firstName, lastName, name),
+          firstName: firstName || name,
           name,
           email: meResult.value.user.email,
           role: workspace ? roleLabel(workspace.role) : '',
+          planLabel: planFootLabel(workspace?.plan),
           workspaceName: workspace?.name ?? '',
         });
       } else {
@@ -236,20 +241,30 @@ export function AppShell() {
 
   useEffect(() => {
     let cancelled = false;
+    let requestId = 0;
     async function refreshAttention() {
+      const id = ++requestId;
+      const workspaceId = getWorkspaceId();
       try {
         const progress = await api.inboxProgress();
-        if (!cancelled) {
-          setAttention(progress.needsYou);
-          setMailReceived(progress.received);
-        }
+        if (cancelled || id !== requestId || getWorkspaceId() !== workspaceId) return;
+        setAttention(progress.needsYou);
+        setMailReceived(progress.received);
       } catch {
-        if (!cancelled) setAttention((current) => current);
+        if (!cancelled && id === requestId) setAttention((current) => current);
       }
     }
     function onNeedsYou(event: Event) {
       const detail = (event as CustomEvent<unknown>).detail;
-      if (typeof detail === 'number') setAttention(detail);
+      if (typeof detail === 'number' && Number.isFinite(detail)) {
+        setAttention(detail);
+        return;
+      }
+      if (!detail || typeof detail !== 'object' || !('count' in detail)) return;
+      const update = detail as { count?: unknown; workspaceId?: unknown };
+      if (typeof update.count !== 'number' || !Number.isFinite(update.count)) return;
+      if (typeof update.workspaceId === 'string' && update.workspaceId !== getWorkspaceId()) return;
+      setAttention(update.count);
     }
     void refreshAttention();
     window.addEventListener(INBOX_NEEDS_YOU_EVENT, onNeedsYou);
@@ -312,20 +327,14 @@ export function AppShell() {
     attention === null ? 'Inbox' : attention > 0 ? `Inbox, ${attention} need you` : 'Inbox, 0';
   const started = gettingStartedSteps(mailReceived !== null && mailReceived > 0);
 
-  const forwarding = forwardingKnown ? (
-    forwardingAddress ? (
-      <div className="side-forward">
-        <span className="side-kicker">Forward to</span>
-        <span className="side-address">{forwardingAddress}</span>
-        <button type="button" className="forward-copy" onClick={() => void copyAddress()}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-    ) : (
-      <NavLink to="/settings/email-connections" className="side-forward-link">
-        Register a forwarding address
-      </NavLink>
-    )
+  const forwarding = forwardingKnown && forwardingAddress ? (
+    <div className="side-forward">
+      <span className="side-kicker">Forward to</span>
+      <span className="side-address">{forwardingAddress}</span>
+      <button type="button" className="forward-copy" onClick={() => void copyAddress()}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
   ) : null;
 
   const menu = menuOpen ? (
@@ -437,8 +446,8 @@ export function AppShell() {
                   {account?.initials ?? ''}
                 </span>
                 <span className="acct-id">
-                  <span className="who">{account?.name ?? 'Account'}</span>
-                  {account?.role ? <span className="role">{account.role}</span> : null}
+                  <span className="who">{account?.firstName ?? 'Account'}</span>
+                  {account ? <span className="role">Settings · {account.planLabel}</span> : null}
                 </span>
                 <svg
                   className="acct-chevron"

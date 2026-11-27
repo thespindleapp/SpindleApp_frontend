@@ -1,6 +1,16 @@
 /** Inbox publishes the latest Needs you total. The sidebar listens and does not reload the mail list. */
 export const INBOX_NEEDS_YOU_EVENT = 'spindle:needs-you';
 
+export interface NeedsYouUpdate {
+  count: number;
+  workspaceId: string | null;
+}
+
+export function publishNeedsYou(count: number, workspaceId: string | null) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<NeedsYouUpdate>(INBOX_NEEDS_YOU_EVENT, { detail: { count, workspaceId } }));
+}
+
 export interface ProgressSlice {
   received: number;
   queued: number;
@@ -27,6 +37,8 @@ export interface IngestionBatchProgress extends ProgressSlice {
 export interface InboxProgress extends ProgressSlice {
   /** Live emails that need a person. Same number as the inbox tab and the sidebar badge. */
   needsYou: number;
+  /** Same emails as `needsYou`. The Needs you tab shows loaded rows from this set. */
+  needsYouEmailIds: string[];
   openDuplicates: number;
   batch?: IngestionBatchProgress | null;
 }
@@ -50,7 +62,8 @@ export function showsCurrentBatch(progress: InboxProgress): boolean {
 /** Changes when the visible batch's counts change, or when a different batch replaces it. */
 export function progressWatchKey(progress: InboxProgress): string {
   const current = currentBatch(progress);
-  return `${progress.batch?.id ?? 'inbox'}:${progressSignature(current)}:${current.state}:${progress.needsYou}`;
+  const ids = (progress.needsYouEmailIds ?? []).join(',');
+  return `${progress.batch?.id ?? 'inbox'}:${progressSignature(current)}:${current.state}:${progress.needsYou}:${ids}`;
 }
 
 export function progressHeadline(progress: ProgressSlice): string {
@@ -61,9 +74,6 @@ export function progressHeadline(progress: ProgressSlice): string {
   if (progress.state === 'completed_with_errors') {
     const noun = progress.failed === 1 ? 'email needs' : 'emails need';
     return `Finished, and ${progress.failed} ${noun} another look`;
-  }
-  if (progress.state === 'completed' && progress.review > 0) {
-    return `Finished. ${progress.review} still need you`;
   }
   if (progress.state === 'completed') {
     return 'Finished';

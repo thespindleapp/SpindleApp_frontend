@@ -83,7 +83,12 @@ export function findExplicitStageApproval(stage: TimelineStage, texts: Array<str
 
 export function stageIsMentioned(stage: TimelineStage, texts: Array<string | null | undefined>) {
   const aliases = [...STAGE_ALIASES[stage]].sort((a, b) => b.length - a.length);
-  return collectTexts(texts).some((text) => aliases.some((alias) => aliasPattern(alias).test(text)));
+  return collectTexts(texts).some((text) =>
+    aliases.some((alias) => {
+      const match = aliasPattern(alias).exec(text);
+      return Boolean(match && !conditionalApproval(text, match.index));
+    }),
+  );
 }
 
 export function stageTimelineEntry(

@@ -71,6 +71,21 @@ export function inboxWhen(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString();
 }
 
+const FORWARD_ONLY = /^(?:(?:re|fw|fwd)\s*:\s*)+$/i;
+
+/** A forward with an empty inner subject is stored as "Fwd:". Use the letter itself. */
+export function inboxSubject(email: { subject?: string | null; bodyText?: string | null }): string {
+  const subject = email.subject?.trim() ?? '';
+  if (subject && !FORWARD_ONLY.test(subject)) return subject;
+  const body = email.bodyText ?? '';
+  const nested = body.match(/^\s*subject\s*:\s*(.+)$/im);
+  const nestedSubject = nested?.[1]?.replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, '').trim() ?? '';
+  if (nestedSubject && !FORWARD_ONLY.test(nestedSubject)) return nestedSubject;
+  const styleLine = body.match(/#?\b\d{6,8}\b\s*[–—-]\s*\S[^\n]{0,80}/);
+  if (styleLine) return styleLine[0].replace(/^#/, '').trim();
+  return subject || 'No subject';
+}
+
 export function inboxSnippet(body: string | null | undefined): string | null {
   if (!body) return null;
   const line = body
@@ -143,13 +158,17 @@ export function deliveryProblems(email: InboxEmail): InboxException[] {
   return exceptionsFor(email, null, []).filter((kind) => DELIVERY_PROBLEMS.includes(kind));
 }
 
+export function isConfirmedCopy(email: Pick<InboxEmail, 'duplicateOfEmailId' | 'duplicateVerdict'>): boolean {
+  return Boolean(email.duplicateOfEmailId) && email.duplicateVerdict === 'CONFIRMED';
+}
+
 function exceptionsFor(email: InboxEmail, identity: ConfirmationRow | null, disagreements: ConfirmationRow[]): InboxException[] {
   const kinds: InboxException[] = [];
   if (disagreements.length > 0) kinds.push('disagree');
   if (email.hasDuplicateReview || email.duplicateVerdict === 'POSSIBLE') kinds.push('possible-duplicate');
   const readable = !isReadingStatus(email.status) && email.status !== 'IGNORED';
   const dismissed = emailFiling(email.metadata);
-  if (readable && !dismissed && !email.style && (identity || email.status === 'NEEDS_CONFIRMATION')) {
+  if (!isConfirmedCopy(email) && readable && !dismissed && !email.style && (identity || email.status === 'NEEDS_CONFIRMATION')) {
     kinds.push('which-style');
   }
   if (email.issueKind === 'MISSING_ATTACHMENT') kinds.push('missing-file');
@@ -200,6 +219,7 @@ export function groupMail(emails: InboxEmail[], confirmations: ConfirmationRow[]
 
 export function applyDraftChoice(thread: MailThread, draft: Pick<StyleDraft, 'disposition'> | null | undefined): MailThread {
   if (emailFiling(thread.email.metadata)) return thread;
+  if (isConfirmedCopy(thread.email)) return thread;
   if (!draftNeedsStyleChoice(draft, Boolean(thread.email.style))) return thread;
   if (isReadingStatus(thread.email.status) || thread.email.status === 'FAILED' || thread.email.status === 'IGNORED') {
     return thread;
@@ -235,8 +255,17 @@ export function groupFiledThreads(threads: MailThread[]): FiledGroup[] {
   return [...groups.values()];
 }
 
-export function visibleThreads(threads: MailThread[], filter: InboxFilter): MailThread[] {
-  if (filter === 'needs') return threads.filter((thread) => thread.exceptions.length > 0);
+/** True when this row is one of the backend Needs you emails, including a folded copy. */
+export function threadInNeedsYou(thread: Pick<MailThread, 'email' | 'copies'>, ids: ReadonlySet<string>): boolean {
+  if (ids.has(thread.email.id)) return true;
+  return thread.copies.some((copy) => ids.has(copy.id));
+}
+
+export function visibleThreads(threads: MailThread[], filter: InboxFilter, needsYouIds?: ReadonlySet<string> | null): MailThread[] {
+  if (filter === 'needs') {
+    if (needsYouIds) return threads.filter((thread) => threadInNeedsYou(thread, needsYouIds));
+    return threads.filter((thread) => thread.exceptions.length > 0);
+  }
   if (filter === 'filed') return threads.filter(threadIsFiled);
   return threads;
 }
@@ -250,8 +279,15 @@ export function isTextEntryTarget(target: unknown): boolean {
 }
 
 /** Next or previous exception. Calm rows are skipped. Stays put at either end. */
-export function stepException(threads: MailThread[], currentId: string | null, direction: 1 | -1): string | null {
-  const ids = threads.filter((thread) => thread.exceptions.length > 0).map((thread) => thread.email.id);
+export function stepException(
+  threads: MailThread[],
+  currentId: string | null,
+  direction: 1 | -1,
+  included?: ReadonlySet<string>,
+): string | null {
+  const ids = (included ? threads.filter((thread) => included.has(thread.email.id)) : threads.filter((thread) => thread.exceptions.length > 0)).map(
+    (thread) => thread.email.id,
+  );
   if (ids.length === 0) return currentId;
   const index = currentId ? ids.indexOf(currentId) : -1;
   if (index === -1) return direction === 1 ? ids[0] : ids[ids.length - 1];

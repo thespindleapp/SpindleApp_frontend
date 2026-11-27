@@ -125,6 +125,7 @@ function signedIn() {
     complete: true,
     state: 'completed',
     needsYou: 1,
+    needsYouEmailIds: ['email-1'],
     openDuplicates: 0,
     batch: null,
   });
@@ -167,8 +168,10 @@ describe('Application shell', () => {
     signedIn();
     const view = renderApp();
 
-    expect(await screen.findByText('Srishti Dhawan')).toBeTruthy();
-    expect(screen.getByText('Owner')).toBeTruthy();
+    expect(await screen.findByText('Srishti')).toBeTruthy();
+    expect(screen.getByText('Settings · Founding plan')).toBeTruthy();
+    expect(screen.queryByText('Owner')).toBeNull();
+    expect(screen.queryByText('Srishti Dhawan')).toBeNull();
     expect(screen.getByText('SD')).toBeTruthy();
     expect(screen.getByText('Hollis & Row')).toBeTruthy();
     expect((await screen.findAllByText('hello@studio.resend.app')).length).toBeGreaterThan(0);
@@ -192,7 +195,7 @@ describe('Application shell', () => {
     expect(await screen.findByText('2 of 4')).toBeTruthy();
     expect(screen.getByText('Pick your current season')).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: /Srishti Dhawan/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Srishti/ }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Forwarding addresses' })).toBeTruthy();
     expect(within(menu).getByText('srishti@example.com')).toBeTruthy();
@@ -312,6 +315,7 @@ describe('Application shell', () => {
         complete: true,
         state: 'completed',
         needsYou: 40,
+        needsYouEmailIds: [],
         openDuplicates: 2,
         batch: null,
       })
@@ -328,6 +332,7 @@ describe('Application shell', () => {
         complete: true,
         state: 'completed',
         needsYou: 39,
+        needsYouEmailIds: [],
         openDuplicates: 1,
         batch: null,
       });
@@ -348,6 +353,107 @@ describe('Application shell', () => {
 
     expect(await screen.findByRole('link', { name: 'Inbox, 39 need you' })).toBeTruthy();
     vi.useRealTimers();
+  });
+
+  it('shows the same Needs you count on the badge, the inbox tab, and the progress strip', async () => {
+    signedIn();
+    vi.mocked(api.listConfirmations).mockResolvedValue([]);
+    vi.mocked(api.listInboxEmails).mockResolvedValue([
+      {
+        id: 'email-failed',
+        subject: 'Unreadable scan',
+        fromAddress: 'iris@mill.example',
+        fromName: 'Iris',
+        receivedAt: '2026-10-23T12:00:00.000Z',
+        status: 'FAILED',
+        style: null,
+      },
+      {
+        id: 'email-quiet',
+        subject: 'Filed cleanly',
+        fromAddress: 'iris@mill.example',
+        fromName: 'Iris',
+        receivedAt: '2026-10-20T12:00:00.000Z',
+        status: 'PARSED',
+        style: { id: 'style-1', styleNumber: 'HS-1', name: 'Sun', listedAt: '2026-10-01T00:00:00.000Z' },
+      },
+    ]);
+    vi.mocked(api.inboxProgress).mockResolvedValue({
+      received: 4,
+      queued: 0,
+      processing: 0,
+      processed: 2,
+      review: 0,
+      failed: 1,
+      ignored: 0,
+      progress: 1,
+      active: false,
+      complete: true,
+      state: 'completed',
+      needsYou: 2,
+      needsYouEmailIds: ['email-quiet', 'email-outside'],
+      openDuplicates: 0,
+      batch: null,
+    });
+
+    renderApp('/inbox');
+
+    expect(await screen.findByRole('link', { name: 'Inbox, 2 need you' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Needs you · 2' })).toBeTruthy();
+    expect(screen.getByText('2 need you')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Inbox, 1 need you' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Needs you · 1' })).toBeNull();
+    expect(screen.getByText('· 2 need you')).toBeTruthy();
+  });
+
+  it('drops a Needs you response that finished after the workspace changed', async () => {
+    signedIn();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(api.inboxProgress).mockImplementation(async () => {
+      await gate;
+      return {
+        received: 4,
+        queued: 0,
+        processing: 0,
+        processed: 0,
+        review: 0,
+        failed: 0,
+        ignored: 0,
+        progress: 1,
+        active: false,
+        complete: true,
+        state: 'completed',
+        needsYou: 9,
+        needsYouEmailIds: [],
+        openDuplicates: 0,
+        batch: null,
+      };
+    });
+
+    renderApp();
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(INBOX_NEEDS_YOU_EVENT, { detail: { count: 9, workspaceId: 'ws-other' } }),
+      );
+    });
+    expect(screen.queryByRole('link', { name: 'Inbox, 9 need you' })).toBeNull();
+
+    vi.mocked(getWorkspaceId).mockReturnValue('ws-other');
+    await act(async () => {
+      release();
+    });
+    expect(screen.queryByRole('link', { name: 'Inbox, 9 need you' })).toBeNull();
+
+    vi.mocked(getWorkspaceId).mockReturnValue('ws-1');
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(INBOX_NEEDS_YOU_EVENT, { detail: { count: 2, workspaceId: 'ws-1' } }),
+      );
+    });
+    expect(screen.getByRole('link', { name: 'Inbox, 2 need you' })).toBeTruthy();
   });
 
   it('shows the styles on the board in the range count and updates when more are filed', async () => {

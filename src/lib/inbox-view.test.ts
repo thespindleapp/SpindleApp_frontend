@@ -9,6 +9,7 @@ import {
   groupMail,
   isTextEntryTarget,
   stepException,
+  threadInNeedsYou,
   visibleThreads,
 } from './inbox-view';
 
@@ -224,5 +225,39 @@ describe('inbox mail view', () => {
     expect(threads.find((thread) => thread.email.id === 'file')?.exceptions).toContain('missing-file');
     expect(threads.find((thread) => thread.email.id === 'again')?.exceptions).toContain('could-not-read');
     expect(threads).toHaveLength(3);
+  });
+
+  it('follows the Needs you id set and leaves a confirmed copy out of which-style', () => {
+    const threads = groupMail(
+      [
+        email({ id: 'quiet', subject: 'Cost update', status: 'PARSED' }),
+        email({
+          id: 'failed',
+          subject: 'Scan',
+          status: 'FAILED',
+          style: null,
+          bodyText: 'The scan failed.',
+          receivedAt: '2026-10-21T09:00:00.000Z',
+        }),
+        email({
+          id: 'copy',
+          subject: 'Forwarded again',
+          status: 'NEEDS_CONFIRMATION',
+          style: null,
+          bodyText: 'A different letter.',
+          duplicateOfEmailId: 'quiet',
+          duplicateVerdict: 'CONFIRMED',
+          receivedAt: '2026-10-22T09:00:00.000Z',
+        }),
+      ],
+      [],
+    );
+    const copy = threads.find((thread) => thread.email.id === 'copy');
+    expect(copy?.exceptions).toEqual([]);
+    expect(applyDraftChoice(copy!, draft('needs_identity')).exceptions).toEqual([]);
+    const ids = new Set(['quiet']);
+    expect(visibleThreads(threads, 'needs', ids).map((thread) => thread.email.id)).toEqual(['quiet']);
+    expect(threadInNeedsYou(threads.find((thread) => thread.email.id === 'failed')!, ids)).toBe(false);
+    expect(threadInNeedsYou({ email: email({ id: 'original' }), copies: [email({ id: 'failed-copy' })] }, new Set(['failed-copy']))).toBe(true);
   });
 });

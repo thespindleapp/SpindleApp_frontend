@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, getWorkspaceId } from '../api';
 import { AttachmentGrid } from '../components/AttachmentGrid';
 import { MailboxMark } from '../components/EmptyMarks';
 import { CandidatePicker } from '../components/CandidatePicker';
@@ -12,8 +12,8 @@ import {
   currentBatch,
   progressHeadline,
   progressPercent,
-  INBOX_NEEDS_YOU_EVENT,
   progressWatchKey,
+  publishNeedsYou,
   showsCurrentBatch,
   type InboxProgress,
 } from '../lib/inbox-progress';
@@ -24,11 +24,14 @@ import {
   groupFiledThreads,
   groupMail,
   inboxSnippet,
+  inboxSubject,
   inboxWhen,
+  isConfirmedCopy,
   isTextEntryTarget,
   senderLabel,
   stepException,
   styleChip,
+  threadInNeedsYou,
   visibleThreads,
   type InboxFilter,
   type MailThread,
@@ -74,6 +77,7 @@ export function InboxPage() {
   const [forwardAddress, setForwardAddress] = useState<string | null | undefined>(undefined);
   const [copied, setCopied] = useState<'address' | 'message' | null>(null);
   const [progress, setProgress] = useState<InboxProgress | null>(null);
+  const [progressError, setProgressError] = useState(false);
   const [reviews, setReviews] = useState<DuplicateReview[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -86,19 +90,27 @@ export function InboxPage() {
   const progressRef = useRef<InboxProgress | null>(null);
 
   async function load() {
+    const workspaceId = getWorkspaceId();
     setError(null);
     try {
       const [received, pending, snapshot] = await Promise.all([
         api.listInboxEmails(),
         loadConfirmations(),
-        api.inboxProgress().catch(() => null),
+        api.inboxProgress().then(
+          (value) => value,
+          () => null,
+        ),
       ]);
+      if (getWorkspaceId() !== workspaceId) return;
       setEmails(received);
       setConfirmations(pending);
-      progressRef.current = snapshot;
-      setProgress(snapshot);
       if (snapshot) {
-        window.dispatchEvent(new CustomEvent(INBOX_NEEDS_YOU_EVENT, { detail: snapshot.needsYou }));
+        progressRef.current = snapshot;
+        setProgress(snapshot);
+        setProgressError(false);
+        publishNeedsYou(snapshot.needsYou, workspaceId);
+      } else {
+        setProgressError(true);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the inbox');
@@ -116,14 +128,16 @@ export function InboxPage() {
     reviewCount: items.length,
   });
   const threads = groupMail(emails, confirmations).map((thread) => applyDraftChoice(thread, drafts[thread.email.id]));
-  const visible = visibleThreads(threads, filter);
+  const needsYouIds = new Set(progress?.needsYouEmailIds ?? []);
+  const visible = visibleThreads(threads, filter, filter === 'needs' ? needsYouIds : null);
   const selected = visible.find((thread) => thread.email.id === selectedId) ?? visible[0] ?? null;
   const selectedEmailId = selected?.email.id ?? null;
   const selectedStatus = selected?.email.status ?? '';
   const selectedThreadId = selected?.email.threadId ?? null;
   const selectedHasStyle = Boolean(selected?.email.style);
-  const loadedNeedCount = threads.filter((thread) => thread.exceptions.length > 0).length;
-  const needCount = progress ? progress.needsYou : loadedNeedCount;
+  const needCount = progress ? progress.needsYou : null;
+  const attentionThreadIds = new Set(threads.filter((thread) => threadInNeedsYou(thread, needsYouIds)).map((thread) => thread.email.id));
+  const attentionKey = [...attentionThreadIds].sort().join(',');
   const showReading = surface === 'reading';
   const showMail = !loading && !error && emails.length > 0 && !showReading;
 
@@ -139,12 +153,16 @@ export function InboxPage() {
         void loadRef.current();
         return;
       }
+      const workspaceId = getWorkspaceId();
       void api
         .inboxProgress()
         .then((next) => {
+          if (getWorkspaceId() !== workspaceId) return;
           const previous = progressRef.current;
           progressRef.current = next;
           setProgress(next);
+          setProgressError(false);
+          publishNeedsYou(next.needsYou, workspaceId);
           if (!previous || progressWatchKey(previous) !== progressWatchKey(next)) {
             void loadRef.current();
           }
@@ -221,7 +239,7 @@ export function InboxPage() {
       if (key !== 'j' && key !== 'k') return;
       if (isTextEntryTarget(event.target)) return;
       if (!showMail) return;
-      const next = stepException(threads, selectedEmailId, key === 'j' ? 1 : -1);
+      const next = stepException(threads, selectedEmailId, key === 'j' ? 1 : -1, progress ? attentionThreadIds : undefined);
       if (!next || next === selectedEmailId) return;
       event.preventDefault();
       setSelectedId(next);
@@ -229,7 +247,7 @@ export function InboxPage() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showMail, threads, selectedEmailId]);
+  }, [showMail, threads, selectedEmailId, progress, attentionKey]);
 
   useEffect(() => {
     if (!keyFocusId) return;
@@ -315,6 +333,7 @@ export function InboxPage() {
         </div>
       ) : null}
       {error ? <div className="error">{error}</div> : null}
+      {progressError && needCount === null ? <div className="error">The Needs you count could not be loaded.</div> : null}
       {notice ? <p className="muted">{notice}</p> : null}
       {progress && progress.received > 0 ? <BatchProgress progress={progress} shown={emails.length} /> : null}
       {surface === 'loading' ? <p className="muted">Loading the inbox…</p> : null}
@@ -356,9 +375,6 @@ export function InboxPage() {
                 Listening on {forwardAddress}
               </p>
             ) : null}
-            {forwardAddress === null ? (
-              <p className="listening-line">Register a forwarding address to start listening.</p>
-            ) : null}
             <h2 id="inbox-empty-heading">No emails yet. Send one and watch it land here.</h2>
             <p>Spindle reads each email, finds the style it is about and pulls out dates, costs and approvals for you to check.</p>
             <div className="inbox-ways">
@@ -372,10 +388,6 @@ export function InboxPage() {
                   <button type="button" className="btn btn-secondary" onClick={() => void copyText('address', forwardAddress)}>
                     {copied === 'address' ? 'Copied' : 'Copy address'}
                   </button>
-                ) : forwardAddress === null ? (
-                  <Link className="btn btn-secondary" to="/settings/email-connections">
-                    Register a forwarding address
-                  </Link>
                 ) : null}
               </div>
               <div className="inbox-way">
@@ -420,7 +432,7 @@ export function InboxPage() {
                   <span>{new Date(email.receivedAt).toLocaleString()}</span>
                 </div>
                 <h2>
-                  <Link to={`/emails/${email.id}`}>{email.subject || 'No subject'}</Link>
+                  <Link to={`/emails/${email.id}`}>{inboxSubject(email)}</Link>
                 </h2>
                 <p>Spindle is reading this email. A clear style number is filed on the Range board when the read finishes.</p>
                 {pending ? <CandidatePicker row={{ ...pending, email }} onResolved={() => void load()} /> : null}
@@ -436,7 +448,7 @@ export function InboxPage() {
               {forwardAddress ? <p className="inbox-forwarded">Forwarded to {forwardAddress}</p> : null}
               <div className="inbox-title-row">
                 <h1 className="inbox-title">Inbox</h1>
-                <span className="inbox-need">· {needCount} need you</span>
+                <span className="inbox-need">{needCount === null ? '· Needs you unavailable' : `· ${needCount} need you`}</span>
               </div>
               <div className="inbox-list-tools">
                 <div className="inbox-seg" role="group" aria-label="Inbox view">
@@ -444,7 +456,7 @@ export function InboxPage() {
                     All · {threads.length}
                   </button>
                   <button type="button" aria-pressed={filter === 'needs'} onClick={() => setFilter('needs')}>
-                    Needs you · {needCount}
+                    {needCount === null ? 'Needs you' : `Needs you · ${needCount}`}
                   </button>
                 </div>
                 <span className="inbox-sort">Newest first</span>
@@ -459,6 +471,7 @@ export function InboxPage() {
                         <MailRow
                           key={thread.email.id}
                           thread={thread}
+                          inNeedsYou={threadInNeedsYou(thread, needsYouIds)}
                           selected={selected?.email.id === thread.email.id}
                           onSelect={() => setSelectedId(thread.email.id)}
                         />
@@ -469,14 +482,29 @@ export function InboxPage() {
                     <MailRow
                       key={thread.email.id}
                       thread={thread}
+                      inNeedsYou={threadInNeedsYou(thread, needsYouIds)}
                       selected={selected?.email.id === thread.email.id}
                       onSelect={() => setSelectedId(thread.email.id)}
                     />
                   ))}
               {filter === 'needs' && visible.length === 0 ? (
                 <div className="inbox-clear">
-                  <h2>Nothing needs you</h2>
-                  <p>Every forwarded email is on the right style.</p>
+                  {needCount === null ? (
+                    <>
+                      <h2>Needs you is unavailable</h2>
+                      <p>The count could not be loaded.</p>
+                    </>
+                  ) : needCount > 0 ? (
+                    <>
+                      <h2>{needCount === 1 ? '1 email needs you' : `${needCount} emails need you`}</h2>
+                      <p>Those emails are not in the messages loaded here.</p>
+                    </>
+                  ) : (
+                    <>
+                      <h2>Nothing needs you</h2>
+                      <p>Every forwarded email is on the right style.</p>
+                    </>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -484,6 +512,7 @@ export function InboxPage() {
           {selected ? (
             <MailDetail
               thread={selected}
+              inNeedsYou={threadInNeedsYou(selected, needsYouIds)}
               forwardAddress={forwardAddress}
               draft={drafts[selected.email.id] ?? null}
               threadMessages={threadMessages}
@@ -500,29 +529,41 @@ export function InboxPage() {
   );
 }
 
-function MailRow({ thread, selected, onSelect }: { thread: MailThread; selected: boolean; onSelect: () => void }) {
+function MailRow({
+  thread,
+  inNeedsYou,
+  selected,
+  onSelect,
+}: {
+  thread: MailThread;
+  inNeedsYou: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   const email = thread.email;
   const snippet = inboxSnippet(email.bodyText);
+  const marked = inNeedsYou || thread.exceptions.length > 0;
   return (
     <button
       type="button"
       role="option"
-      className={`mail-row${selected ? ' is-selected' : ''}${thread.exceptions.length > 0 ? ' is-exception' : ''}`}
+      className={`mail-row${selected ? ' is-selected' : ''}${marked ? ' is-exception' : ''}`}
       data-mail-id={email.id}
       aria-selected={selected}
       onClick={onSelect}
     >
       <span className="mail-meta">
         <span className="mail-from">
-          {thread.exceptions.length > 0 ? <span className={`mail-need-dot is-${thread.exceptions[0]}`} aria-hidden="true" /> : null}
+          {marked ? <span className={`mail-need-dot${thread.exceptions[0] ? ` is-${thread.exceptions[0]}` : ''}`} aria-hidden="true" /> : null}
           <span>{senderLabel(email)}</span>
         </span>
         <span>{inboxWhen(email.receivedAt)}</span>
       </span>
-      <span className={`mail-subject${thread.exceptions.length === 0 && !email.style ? ' is-quiet' : ''}`}>{email.subject || 'No subject'}</span>
+      <span className={`mail-subject${thread.exceptions.length === 0 && !email.style ? ' is-quiet' : ''}`}>{inboxSubject(email)}</span>
       {snippet ? <span className="mail-line">{snippet}</span> : null}
       <span className="mail-tags">
         {isReadingStatus(email.status) ? <span className="reading-tag">Reading</span> : null}
+        {isConfirmedCopy(email) ? <span className="mail-tag mail-tag-copy">Copy</span> : null}
         {thread.exceptions.map((kind) => (
           <span className={`mail-tag mail-tag-${kind}`} key={kind}>
             {EXCEPTION_LABEL[kind]}
@@ -575,6 +616,7 @@ function BatchProgress({ progress, shown }: { progress: InboxProgress; shown: nu
 
 function MailDetail({
   thread,
+  inNeedsYou,
   forwardAddress,
   draft,
   threadMessages,
@@ -585,6 +627,7 @@ function MailDetail({
   onReview,
 }: {
   thread: MailThread;
+  inNeedsYou: boolean;
   forwardAddress?: string | null;
   draft: StyleDraft | null;
   threadMessages: StyleEmail[];
@@ -612,11 +655,12 @@ function MailDetail({
         </div>
         <h2>
           <Link className="inbox-subject-link" to={`/emails/${email.id}`}>
-            {email.subject || 'No subject'}
+            {inboxSubject(email)}
           </Link>
         </h2>
         <div className="mail-tags">
           {reading ? <span className="reading-tag">Reading</span> : null}
+          {isConfirmedCopy(email) ? <span className="mail-tag mail-tag-copy">Copy</span> : null}
           {thread.exceptions.map((kind) => (
             <span className={`mail-tag mail-tag-${kind}`} key={kind}>
               {EXCEPTION_LABEL[kind]}
@@ -638,10 +682,14 @@ function MailDetail({
                   return (
                     <li key={copy.id}>
                       <span>
+                        {isConfirmedCopy(copy) ? 'Copy · ' : ''}
                         Also forwarded by {senderLabel(copy)} · {inboxWhen(copy.receivedAt)}
                         {problems.length > 0 ? ` · ${problems.join(', ')}` : ''}
                         {redeliveryNote(copy.redeliveryCount) ? ` · ${redeliveryNote(copy.redeliveryCount)}` : ''}
                       </span>
+                      {isConfirmedCopy(copy) && copy.duplicateOfEmailId ? (
+                        <Link to={`/emails/${copy.duplicateOfEmailId}`}>Open the original</Link>
+                      ) : null}
                       <Link to={`/emails/${copy.id}`}>Open email</Link>
                     </li>
                   );
@@ -686,15 +734,10 @@ function MailDetail({
           {!reading && (email.issueKind === 'MISSING_ATTACHMENT' || email.issueKind === 'UNSUPPORTED_FORMAT' || email.issueKind === 'INCOMPLETE' || email.issueKind === 'MANUAL_REVIEW') && email.issueReason ? (
             <p>{email.issueReason}</p>
           ) : null}
-          {email.duplicateVerdict === 'CONFIRMED' ? (
+          {isConfirmedCopy(email) ? (
             <p>
-              Confirmed duplicate.
-              {email.duplicateOfEmailId ? (
-                <>
-                  {' '}
-                  <Link to={`/emails/${email.duplicateOfEmailId}`}>Open the original</Link>
-                </>
-              ) : null}
+              Copy.{' '}
+              <Link to={`/emails/${email.duplicateOfEmailId}`}>Open the original</Link>
             </p>
           ) : null}
           {redeliveryNote(email.redeliveryCount) ? <p>{redeliveryNote(email.redeliveryCount)}</p> : null}
@@ -755,6 +798,7 @@ function MailDetail({
             <WhichStyle thread={thread} draft={draft} onResolved={onResolved} />
           ) : null}
           {!reading && email.style ? <FoundValues styleId={email.style.id} emailId={email.id} onChanged={onResolved} /> : null}
+          {!reading && email.style?.createdHere ? <p>New style created from this email</p> : null}
           {!reading && thread.exceptions.length === 0 && email.style ? (
             <>
               <p>This email is on {styleChip(email)}.</p>
@@ -763,7 +807,8 @@ function MailDetail({
               </Link>
             </>
           ) : null}
-          {!reading && thread.exceptions.length === 0 && !email.style ? <p>Nothing to check on this email.</p> : null}
+          {!reading && thread.exceptions.length === 0 && !email.style && !inNeedsYou ? <p>Nothing to check on this email.</p> : null}
+          {!reading && thread.exceptions.length === 0 && inNeedsYou ? <p>This email still needs you.</p> : null}
         </aside>
       </div>
     </article>
@@ -810,12 +855,19 @@ function WhichStyle({
     }
   }
 
+  const foundNumber = Boolean(thread.identity?.reason && /style number/i.test(thread.identity.reason));
   return (
     <>
-      <p>This email doesn't name a style. Which one is it about?</p>
+      <p>
+        {foundNumber
+          ? thread.identity?.reason
+          : "This email doesn't name a style. Which one is it about?"}
+      </p>
       {localError ? <div className="error">{localError}</div> : null}
-      {thread.identity ? <CandidatePicker row={{ ...thread.identity, email }} onResolved={onResolved} /> : null}
-      {draft && draft.matches.length > 0 ? (
+      {thread.identity ? (
+        <CandidatePicker row={{ ...thread.identity, email }} onResolved={onResolved} showReason={!foundNumber} />
+      ) : null}
+      {draft && draft.matches.length > 0 && !foundNumber ? (
         <div className="style-matches">
           {draft.matches.map((match) => (
             <div className="candidate" key={match.styleId}>
@@ -830,6 +882,7 @@ function WhichStyle({
           ))}
         </div>
       ) : null}
+      {foundNumber ? null : (
       <form
         className="field"
         onSubmit={(event) => {
@@ -851,6 +904,7 @@ function WhichStyle({
           File on this style
         </button>
       </form>
+      )}
       <button className="inbox-dismiss" type="button" disabled={busy} onClick={() => void dismiss()}>
         Not about a style
       </button>
@@ -860,6 +914,7 @@ function WhichStyle({
 
 function FoundValues({ styleId, emailId, onChanged }: { styleId: string; emailId: string; onChanged: () => void }) {
   const [fields, setFields] = useState<StyleFieldView[]>([]);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -884,13 +939,30 @@ function FoundValues({ styleId, emailId, onChanged }: { styleId: string; emailId
     return () => {
       cancelled = true;
     };
-  }, [styleId, emailId]);
+  }, [styleId, emailId, revision]);
+
+  function changed(fieldName: string) {
+    setFields((rows) =>
+      rows.map((row) =>
+        row.field === fieldName
+          ? {
+              ...row,
+              confirmationStatus: 'CONFIRMED',
+              confirmedValue: row.proposedValue ?? row.displayValue,
+              displayValue: row.proposedValue ?? row.displayValue,
+            }
+          : row,
+      ),
+    );
+    setRevision((current) => current + 1);
+    onChanged();
+  }
 
   if (fields.length === 0) return null;
   return (
     <>
       {fields.map((field) => (
-        <FieldBlock key={field.field} field={field} revisions={[]} onChanged={onChanged} compact />
+        <FieldBlock key={field.field} field={field} revisions={[]} onChanged={() => changed(field.field)} compact />
       ))}
     </>
   );

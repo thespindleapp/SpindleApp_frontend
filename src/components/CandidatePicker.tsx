@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
 import type { ConfirmationRow } from '../types';
 
 function candidates(row: ConfirmationRow) {
@@ -26,45 +24,25 @@ function label(value: unknown) {
 
 export const BRAND_REQUIRED_MESSAGE = 'Brand is required before this style can be saved.';
 
-export function CandidatePicker({ row, onResolved }: { row: ConfirmationRow; onResolved: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function useStyle(value: unknown) {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.confirm(row.id, value);
-      onResolved();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to assign');
-    } finally {
-      setBusy(false);
-    }
-  }
-
+export function CandidatePicker({
+  row,
+  showReason = true,
+}: {
+  row: ConfirmationRow;
+  onResolved?: () => void;
+  showReason?: boolean;
+}) {
   return (
     <div style={{ marginTop: 12 }}>
-      <div className="muted">{row.reason ?? row.field}</div>
+      {showReason ? <div className="muted">{row.reason ?? row.field}</div> : null}
       {row.email ? (
         <div>
           Email: <Link to={`/emails/${row.email.id}`}>{row.email.subject}</Link>
         </div>
       ) : null}
-      {error ? <div className="error">{error}</div> : null}
       {candidates(row).map((value, index) => (
         <div className="candidate" key={`${row.id}-${index}`}>
           <span>{label(value)}</span>
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              void useStyle(value);
-            }}
-          >
-            Use this style
-          </button>
         </div>
       ))}
     </div>

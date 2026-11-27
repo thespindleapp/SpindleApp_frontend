@@ -229,7 +229,7 @@ describe('protected routes', () => {
     server.access = TOKEN;
     renderAt('/');
 
-    expect(await screen.findByText('Srishti Dhawan')).toBeTruthy();
+    expect(await screen.findByText('Settings · Founding plan')).toBeTruthy();
     expect(getToken()).toBe(TOKEN);
     const refresh = server.calls.find((call) => call.url.includes('/auth/refresh'));
     expect(refresh?.credentials).toBe('include');
@@ -291,8 +291,8 @@ describe('protected routes', () => {
         <HistoryBack />
       </MemoryRouter>,
     );
-    expect(await screen.findByText('Srishti Dhawan')).toBeTruthy();
-    await userEvents.click(screen.getByRole('button', { name: /Srishti Dhawan/ }));
+    expect(await screen.findByText('Settings · Founding plan')).toBeTruthy();
+    await userEvents.click(screen.getByRole('button', { name: /Srishti/ }));
     await userEvents.click(screen.getByRole('menuitem', { name: 'Log out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
     expect(getToken()).toBeNull();
@@ -328,13 +328,13 @@ describe('protected routes', () => {
         <App />
       </MemoryRouter>,
     );
-    expect(await screen.findByText('Srishti Dhawan')).toBeTruthy();
+    expect(await screen.findByText('Settings · Founding plan')).toBeTruthy();
     const before = server.calls.filter((call) => call.url.includes('/auth/refresh')).length;
 
     window.dispatchEvent(new StorageEvent('storage', { key: 'spindle.logoutNotice', newValue: '1710000000000' }));
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
-    expect(document.body.textContent ?? '').not.toContain('Srishti Dhawan');
+    expect(document.body.textContent ?? '').not.toContain('Founding plan');
     expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
     expect(getToken()).toBeNull();
     expect(isSignedOut()).toBe(true);
@@ -387,7 +387,7 @@ describe('protected routes', () => {
   it('signs out when a private request returns 401', async () => {
     server.access = TOKEN;
     renderAt('/');
-    expect(await screen.findByText('Srishti Dhawan')).toBeTruthy();
+    expect(await screen.findByText('Settings · Founding plan')).toBeTruthy();
     server.mode = 'reject-session';
     await expect(api.listStyles()).rejects.toMatchObject({ status: 401 });
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
@@ -412,7 +412,7 @@ describe('protected routes', () => {
   it('does not write the access token to browser storage or logs', async () => {
     server.access = TOKEN;
     renderAt('/');
-    expect(await screen.findByText('Srishti Dhawan')).toBeTruthy();
+    expect(await screen.findByText('Settings · Founding plan')).toBeTruthy();
     expect(sessionStorage.getItem('spindle.accessToken')).toBeNull();
     expect(Object.keys(sessionStorage).some((key) => sessionStorage.getItem(key)?.includes(TOKEN))).toBe(false);
     const logged = [console.log, console.info, console.debug].flatMap((method) =>

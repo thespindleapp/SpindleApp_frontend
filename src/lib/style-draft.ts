@@ -69,8 +69,8 @@ export function matchKindLabel(kind: StyleDraftMatch['kind']): string {
   return 'Unique style name';
 }
 
-export function draftAllowsCreate(draft: Pick<StyleDraft, 'disposition'>): boolean {
-  return draft.disposition === 'create' || draft.disposition === 'needs_identity';
+export function draftAllowsCreate(draft: Pick<StyleDraft, 'canCreate'>): boolean {
+  return draft.canCreate === true;
 }
 
 export function proposalRows(fields: Record<string, StyleDraftField>) {

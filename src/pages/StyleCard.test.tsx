@@ -140,7 +140,7 @@ describe('style card checking presentation', () => {
     await renderCard(style());
     const facts = document.querySelector('.facts-row')?.textContent ?? '';
     expect(facts).toContain('600');
-    expect(facts).toContain('Not checked yet');
+    expect(facts).toContain('Not checked');
     expect(facts).not.toContain('Confirmed');
     expect(screen.getByText(/To check/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Check' })[0]);
@@ -190,7 +190,7 @@ describe('style card checking presentation', () => {
     );
     const facts = document.querySelector('.facts-row')?.textContent ?? '';
     expect(facts).toContain('£19.25');
-    expect(facts).toContain('Not checked yet');
+    expect(facts).toContain('Not checked');
     expect(facts).not.toContain('$19.25');
     expect(facts).not.toContain('Confirmed');
   });
@@ -325,14 +325,14 @@ describe('style card checking presentation', () => {
     expect(screen.queryByText('Reluebelu')).toBeNull();
     expect(document.querySelector('.style-parties')).toBeNull();
     expect(document.querySelector('.thread-list')?.textContent).toContain('Vikram');
-    expect(screen.getByText(/Recorded earlier as Proto/)).toBeTruthy();
+    expect(screen.queryByText(/Recorded earlier as Proto/)).toBeNull();
     expect(document.querySelector('.range-flag.is-waiting')).toBeTruthy();
-    expect(document.querySelector('.tl-step.waiting')).toBeNull();
+    expect(document.querySelector('.tl-step.waiting .name')?.textContent).toBe('Fit Sample');
     expect(screen.queryByText('Recorded complete')).toBeNull();
     expect(document.querySelector('.tl-step.done')).toBeNull();
     const facts = document.querySelector('.facts-row')?.textContent ?? '';
     expect(facts).toContain('Burnt Orange');
-    expect(facts).toContain('Not checked yet');
+    expect(facts).toContain('Not checked');
     expect(facts).toContain('Ex-factory');
   });
 
@@ -452,9 +452,58 @@ describe('style card checking presentation', () => {
   });
 
   it('shows the created-from-email banner only for styles filed from mail', async () => {
-    await renderCard(style({ listedAt: null, metadata: { createdFromEmail: true, sourceEmailId: 'email-1' } }));
-    expect(screen.getByText(/Created from an email/)).toBeTruthy();
+    vi.mocked(api.getStyle).mockResolvedValue(
+      style({
+        listedAt: null,
+        metadata: { createdFromEmail: true, sourceEmailId: 'email-1' },
+        fields: {
+          quantity: field({}),
+          color: field({
+            field: 'color',
+            confirmationId: 'conf-color',
+            proposedValue: 'Khaki, Ecru',
+            displayValue: 'Khaki, Ecru',
+          }),
+          name: field({
+            field: 'name',
+            confirmationId: 'conf-name',
+            proposedValue: 'TIERED MINI DRESS',
+            displayValue: 'TIERED MINI DRESS',
+          }),
+          status: field({
+            field: 'status',
+            confirmationId: 'conf-status',
+            proposedValue: 'waiting',
+            displayValue: 'waiting',
+          }),
+          stage: field({
+            field: 'stage',
+            confirmationId: 'conf-stage',
+            proposedValue: 'PROTO',
+            displayValue: 'PROTO',
+          }),
+        },
+      }),
+    );
+    vi.mocked(api.listEmails).mockResolvedValue([realEmail]);
+    render(
+      <MemoryRouter initialEntries={['/styles/style-1']}>
+        <Routes>
+          <Route path="/styles/:styleId" element={<StyleCardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Tiered Mini Dress' })).toBeTruthy();
+    expect(screen.getByText(/Created from an email on \d+ \w+/)).toBeTruthy();
+    expect(screen.getByText(/Check 1 detail checks supplier, colourways, fabric and ex-factory date/)).toBeTruthy();
+    expect(screen.queryByText(/From ‘/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Check 1 detail' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Not a style' })).toBeTruthy();
+    const facts = document.querySelector('.facts-row')?.textContent ?? '';
+    expect(facts).not.toMatch(/\bName\b/);
+    expect(facts).not.toMatch(/\bStatus\b/);
+    expect(facts).not.toMatch(/\bStage\b/);
+    expect(screen.getByRole('heading', { name: 'Tiered Mini Dress' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add to Range Board' })).toBeNull();
     cleanup();
     await renderCard(style({ listedAt: '2026-10-01T00:00:00.000Z' }));
@@ -500,7 +549,7 @@ describe('style card checking presentation', () => {
     expect(screen.queryByRole('button', { name: 'Add to Range Board' })).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Check' })[0]);
     expect(screen.getAllByRole('button', { name: 'Looks right' }).length).toBeGreaterThan(0);
-    expect(await screen.findByRole('link', { name: 'Register a forwarding address' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Register a forwarding address' })).toBeNull();
     expect(screen.queryByText('tech_pack_v2.pdf')).toBeNull();
     expect(screen.queryByText(/in\.spindle\.app/)).toBeNull();
     expect(screen.queryByText('No files linked to this style yet.')).toBeNull();
