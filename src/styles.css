@@ -3188,8 +3188,10 @@ body:has(.style-sheet),
 }
 
 .season-row {
+  position: relative;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -3197,6 +3199,7 @@ body:has(.style-sheet),
 .season-add {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   height: 28px;
   padding: 0 12px;
   border-radius: 999px;
@@ -3481,7 +3484,7 @@ body:has(.style-sheet),
 }
 
 .range-board.is-empty .season-chip svg {
-  display: none;
+  opacity: 0.8;
 }
 
 .range-board.is-empty .season-add {
@@ -6790,4 +6793,844 @@ body:has(.style-sheet),
 .session-gate button {
   margin-top: 16px;
 }
+
+.import-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  background: rgba(42, 36, 32, 0.36);
+}
+
+.import-modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 100%);
+  max-height: min(880px, calc(100dvh - 80px));
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 4px;
+  box-shadow: 0 30px 60px -30px rgba(42, 36, 32, 0.5);
+}
+
+.import-modal.is-phone {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+
+.import-head,
+.import-actions,
+.import-card header,
+.import-fileline,
+.import-head-side {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.import-head {
+  padding: 22px 32px;
+  border-bottom: 1px dashed var(--hairline);
+}
+
+.import-head h2 {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.import-head-side {
+  gap: 20px;
+}
+
+.import-close {
+  padding-left: 8px;
+  color: var(--ink-muted);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.import-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.import-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.import-steps li[data-state='current'] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.import-step-dot {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ink-muted);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.import-steps li[data-state='current'] .import-step-dot {
+  background: var(--butter);
+  border-color: rgba(74, 65, 8, 0.7);
+}
+
+.import-steps li[data-state='done'] .import-step-dot {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.import-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 28px 32px;
+}
+
+.import-step,
+.import-card,
+.import-dates,
+.import-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.import-choose {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 20px;
+}
+
+.import-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 300px;
+  padding: 28px;
+  text-align: center;
+  background: transparent;
+  border: 1.5px dashed #b9af9f;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.import-drop strong {
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.import-drop input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.import-badges {
+  display: flex;
+  gap: 6px;
+}
+
+.import-badge {
+  padding: 2px 8px;
+  background: var(--paper-deep);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.import-badge.is-xlsx {
+  background: #c9d3b4;
+  color: #4c5b34;
+}
+
+.import-kicker {
+  color: var(--ink-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.import-paste textarea {
+  width: 100%;
+  min-height: 220px;
+  padding: 14px;
+  resize: vertical;
+  color: var(--ink-muted);
+  background: #fbf9f4;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.7;
+}
+
+.import-paste .btn {
+  align-self: flex-end;
+}
+
+.import-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 20px;
+  border-top: 1px dashed var(--hairline);
+  color: var(--ink-soft);
+}
+
+.import-fileline {
+  font-size: 14.5px;
+}
+
+.import-textlink {
+  color: var(--ink-soft);
+  font-size: 13px;
+  text-decoration: underline;
+}
+
+.import-lead {
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.import-columns {
+  display: flex;
+  flex-direction: column;
+}
+
+.import-colhead,
+.import-colrow {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr) 230px 110px;
+  gap: 16px;
+  align-items: center;
+}
+
+.import-colhead {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ink);
+  color: var(--ink-muted);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.import-colrow {
+  min-height: 50px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.import-colrow strong {
+  font-size: 14.5px;
+  font-weight: 500;
+}
+
+.import-colrow select {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+}
+
+.import-tag {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.import-tag.is-changed {
+  color: var(--ink);
+}
+
+.import-dates {
+  gap: 8px;
+}
+
+.import-dates label {
+  display: inline-flex;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+.import-summary .serif {
+  font-size: 34px;
+  font-style: normal;
+  line-height: 1.05;
+}
+
+.import-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 520px;
+  padding: 12px 14px;
+  background: var(--paper);
+  border-radius: 3px;
+}
+
+.import-fact span {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.import-card {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.import-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 32px;
+  border-top: 1px dashed var(--hairline);
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.import-actions {
+  justify-content: flex-end;
+}
+
+.import-foot .btn {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 3px;
+  font-size: 14.5px;
+}
+
+.import-foot .btn-primary {
+  color: var(--surface);
+}
+
+.import-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #c9d3b4;
+  color: #4c5b34;
+}
+
+.import-done-title {
+  max-width: 640px;
+  font-size: 40px;
+  font-style: normal;
+  line-height: 1.05;
+}
+
+.import-ready {
+  color: var(--ink-soft);
+}
+
+.import-blocked,
+.import-status {
+  color: var(--ink-soft);
+}
+
+.import-abandon {
+  position: absolute;
+  right: 32px;
+  bottom: 76px;
+  left: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--hairline-strong);
+}
+
+@media (max-width: 720px) {
+  .import-backdrop {
+    padding: 0;
+  }
+
+  .import-modal {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+  }
+
+  .import-head,
+  .import-foot,
+  .import-actions,
+  .import-fileline {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .import-body,
+  .import-head,
+  .import-foot {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .import-choose,
+  .import-colhead,
+  .import-colrow {
+    grid-template-columns: 1fr;
+  }
+
+  .import-colhead {
+    display: none;
+  }
+
+  .import-drop {
+    min-height: 220px;
+  }
+}
+
+/* Season switcher menu & filter pill */
+
+.season-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 35;
+  width: min(320px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  box-shadow: 0 18px 40px -18px rgba(42, 36, 32, 0.35);
+}
+
+.season-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+}
+
+.season-menu-item:hover,
+.season-menu-item.is-active {
+  background: var(--paper-alt, #F2EDE2);
+}
+
+.season-menu-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.season-menu-tick {
+  width: 14px;
+  flex: 0 0 14px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.season-menu-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.season-menu-copy strong {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.season-menu-copy small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.season-menu-count {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.season-menu-edit {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  margin-right: 4px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.season-menu-edit:hover {
+  color: var(--ink);
+}
+
+.season-menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--hairline);
+}
+
+.season-menu-add {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.season-menu-add:hover {
+  background: var(--paper-alt, #F2EDE2);
+}
+
+.season-menu-status,
+.season-menu-error {
+  padding: 10px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.season-menu-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--rust, #9F3E28);
+}
+
+.season-menu-retry {
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: inherit;
+}
+
+.season-menu-note,
+.move-season-note {
+  margin: 6px 8px 4px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.range-season-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--paper);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.range-season-pill strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.range-season-pill button {
+  margin-left: 2px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ink-muted);
+}
+
+.range-season-pill button:hover {
+  color: var(--ink);
+}
+
+/* Season modal (5i-3 Create & Edit) */
+
+.season-modal {
+  width: min(780px, 100%);
+}
+
+.season-modal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.9fr);
+  gap: 28px;
+  padding: 24px 32px;
+}
+
+.season-modal-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.season-modal-col.is-aside {
+  padding-left: 24px;
+  border-left: 1px dashed var(--hairline);
+}
+
+.season-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.season-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.season-preset-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.season-preset-btn.is-on {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.season-name-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.season-name-input:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.season-start-group {
+  gap: 8px;
+}
+
+.season-radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.season-radio-card.is-on {
+  border-color: var(--ink);
+}
+
+.season-radio-card input {
+  margin-top: 3px;
+}
+
+.season-radio-card span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.season-radio-card strong {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.season-radio-card small {
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.season-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.season-summary-list ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.season-current-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.season-current-toggle.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.season-current-toggle input {
+  margin-top: 3px;
+}
+
+.season-current-toggle span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.season-current-toggle strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.season-current-toggle small {
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+/* Style Card Move to season popover (5i-4) */
+
+.style-season-row,
+.style-season-wrap {
+  position: relative;
+}
+
+.key-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.key-row-actions button {
+  color: #4A423A;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 12.5px;
+}
+
+.key-row-actions button:disabled {
+  color: var(--ink);
+  opacity: 0.72;
+  cursor: default;
+}
+
+.move-season-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 35;
+  width: min(290px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  box-shadow: 0 18px 40px -18px rgba(42, 36, 32, 0.35);
+}
+
+.move-season-head {
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.move-season-option,
+.move-season-clear {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.move-season-option:hover,
+.move-season-option.is-active,
+.move-season-clear:hover {
+  background: var(--paper-alt, #F2EDE2);
+}
+
+.move-season-clear {
+  color: var(--ink-soft);
+}
+
+@media (max-width: 720px) {
+  .season-modal-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 18px 16px;
+  }
+
+  .season-modal-col.is-aside {
+    padding-left: 0;
+    padding-top: 16px;
+    border-left: 0;
+    border-top: 1px dashed var(--hairline);
+  }
+}
+
 

@@ -14,6 +14,7 @@ import {
 } from '../lib/board';
 import { EmptyThreadMark } from '../components/EmptyMarks';
 import { CURRENT_SEASON, styleCardIsEmpty } from '../lib/empty';
+import { seasonStatusLabel } from '../lib/seasons';
 import { pickForwardingAddress } from '../lib/shell';
 import {
   fieldLabel,
@@ -29,7 +30,7 @@ import { displayFact, lineOrderValue, statusBadge } from '../lib/range';
 import { evidenceSnippet, stageTimelineEntry, stageTimelineLabel } from '../lib/stage-timeline';
 import { AttachmentGrid, AttachmentUpload } from '../components/AttachmentGrid';
 import { isImageAttachment, mergeAttachments, uniqueAttachmentsFromEmails } from '../lib/attachments';
-import type { FieldRevision, StyleCard, StyleEmail, StyleFieldView } from '../types';
+import type { FieldRevision, Season, StyleCard, StyleEmail, StyleFieldView } from '../types';
 
 const KEY_FIELDS = ['color', 'sizeRange', 'fabric', 'deliveryDate', 'quantity', 'costFob', 'currency', 'season', 'factoryName'] as const;
 
@@ -109,7 +110,13 @@ export function StyleCardPage() {
   const [emailsFailed, setEmailsFailed] = useState(false);
   const [forwardAddress, setForwardAddress] = useState<string | null | undefined>(undefined);
   const [addressCopied, setAddressCopied] = useState(false);
+  const [moveSeasonOpen, setMoveSeasonOpen] = useState(false);
+  const [seasons, setSeasons] = useState<Season[]>([]);
+  const [seasonsLoading, setSeasonsLoading] = useState(false);
+  const [seasonsError, setSeasonsError] = useState<string | null>(null);
+  const [moveSeasonBusy, setMoveSeasonBusy] = useState(false);
   const copiedTimer = useRef<number | null>(null);
+  const moveSeasonRef = useRef<HTMLDivElement>(null);
   const checkedFields = useRef(new Map<string, unknown>());
 
   async function load() {
@@ -141,6 +148,25 @@ export function StyleCardPage() {
     if (preview) return;
     void load().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Unable to load style'));
   }, [styleId, preview]);
+
+  useEffect(() => {
+    if (!moveSeasonOpen) return;
+    function onPointer(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (moveSeasonRef.current?.contains(target)) return;
+      setMoveSeasonOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMoveSeasonOpen(false);
+    }
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moveSeasonOpen]);
 
   useEffect(() => {
     return () => {
@@ -203,6 +229,25 @@ export function StyleCardPage() {
     };
   }, [cardEmpty]);
 
+  useEffect(() => {
+    if (!moveSeasonOpen) return;
+    function onPointer(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (moveSeasonRef.current?.contains(target)) return;
+      setMoveSeasonOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMoveSeasonOpen(false);
+    }
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moveSeasonOpen]);
+
   const pendingFields = useMemo(() => {
     if (!style) return [];
     const list: StyleFieldView[] = [];
@@ -214,6 +259,46 @@ export function StyleCardPage() {
     }
     return list;
   }, [style]);
+
+  async function loadSeasonsForMove() {
+    if (typeof api.listSeasons !== 'function') {
+      setSeasons([]);
+      return;
+    }
+    setSeasonsLoading(true);
+    setSeasonsError(null);
+    try {
+      const res = await api.listSeasons();
+      setSeasons(res.items);
+    } catch (err) {
+      setSeasonsError(err instanceof Error ? err.message : 'Unable to load seasons');
+    } finally {
+      setSeasonsLoading(false);
+    }
+  }
+
+  function toggleMoveSeason() {
+    const next = !moveSeasonOpen;
+    setMoveSeasonOpen(next);
+    if (next) {
+      void loadSeasonsForMove();
+    }
+  }
+
+  async function assignSeason(seasonId: string | null) {
+    if (!style) return;
+    setMoveSeasonBusy(true);
+    setError(null);
+    try {
+      const updated = await api.assignStyleSeason(style.id, seasonId);
+      setStyle(withCheckedField(updated, checkedFields.current));
+      setMoveSeasonOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to move style to season');
+    } finally {
+      setMoveSeasonBusy(false);
+    }
+  }
 
   async function markNotAStyle() {
     if (!style) return;
@@ -298,6 +383,8 @@ export function StyleCardPage() {
   const orderValue = lineOrderValue(loaded);
   const fabricFact = displayFact(style.fields.fabric);
   const seasonFact = displayFact(style.fields.season);
+  const resolvedSeasonName = loaded.seasonRecord?.name ?? (seasonFact.text !== '—' ? seasonFact.text : null);
+  const rangeCrumb = resolvedSeasonName ? `${resolvedSeasonName} range` : 'Range';
   const currencyFact = displayFact(style.fields.currency);
   const quantityFact = displayFact(quantityField);
   const costFact = displayFact(costField, { money: true, currency: style.fields.currency });
@@ -351,12 +438,12 @@ export function StyleCardPage() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M15 5l-7 7 7 7" />
             </svg>
-            {CURRENT_SEASON} range
+            {rangeCrumb}
           </Link>
         </div>
         <header className="style-sheet-head">
           <p className="style-kicker">
-            {CURRENT_SEASON} range / <span>{style.styleNumber}</span>
+            {rangeCrumb} / <span>{style.styleNumber}</span>
           </p>
           <div className="card-head">
             <h1>{styleTitle(style)}</h1>
@@ -584,30 +671,99 @@ export function StyleCardPage() {
                     {!orderValue ? <small>Not counted until quantity and cost are checked</small> : null}
                   </div>
                 </div>
-                {seasonFact.text === '—' && !style.fields.season?.confirmationId ? (
-                  <div className="key-row fact">
+                {loaded.seasonRecord ? (
+                  <div className={`key-row fact style-season-row ${moveSeasonOpen ? 'is-open' : ''}`} ref={moveSeasonRef}>
                     <div className="l">Season</div>
                     <div className="v">
-                      <span>{CURRENT_SEASON}</span>
-                      <small>Current season</small>
+                      <span>{loaded.seasonRecord.name}</span>
+                      <small>{seasonStatusLabel(loaded.seasonRecord, { compact: true })}</small>
                     </div>
-                    <button type="button" disabled title="Not available yet">
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={moveSeasonOpen}
+                      disabled={moveSeasonBusy}
+                      onClick={() => toggleMoveSeason()}
+                    >
                       Move
                     </button>
+                    {moveSeasonOpen ? (
+                      <MoveSeasonPopover
+                        currentSeasonId={loaded.seasonRecord.id}
+                        seasons={seasons}
+                        loading={seasonsLoading}
+                        error={seasonsError}
+                        busy={moveSeasonBusy}
+                        onRetry={() => void loadSeasonsForMove()}
+                        onPick={(id) => void assignSeason(id)}
+                      />
+                    ) : null}
+                  </div>
+                ) : seasonFact.text === '—' && !style.fields.season?.confirmationId ? (
+                  <div className={`key-row fact style-season-row ${moveSeasonOpen ? 'is-open' : ''}`} ref={moveSeasonRef}>
+                    <div className="l">Season</div>
+                    <div className="v">
+                      <span className="muted">No season</span>
+                      <small>Not assigned to a season yet</small>
+                    </div>
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={moveSeasonOpen}
+                      disabled={moveSeasonBusy}
+                      onClick={() => toggleMoveSeason()}
+                    >
+                      Move
+                    </button>
+                    {moveSeasonOpen ? (
+                      <MoveSeasonPopover
+                        currentSeasonId={null}
+                        seasons={seasons}
+                        loading={seasonsLoading}
+                        error={seasonsError}
+                        busy={moveSeasonBusy}
+                        onRetry={() => void loadSeasonsForMove()}
+                        onPick={(id) => void assignSeason(id)}
+                      />
+                    ) : null}
                   </div>
                 ) : (
-                  <KeyRow
-                    label="Season"
-                    fieldView={style.fields.season}
-                    open={expandedField === 'season'}
-                    onToggle={() => setExpandedField(expandedField === 'season' ? null : 'season')}
-                    revisions={historyByField.get('season') ?? []}
-                    onChanged={() => noteChecked(style.fields.season)}
-                    currency={style.fields.currency}
-                  >
-                    <FactValue fact={seasonFact} />
-                    <FactNote fact={seasonFact} fieldView={style.fields.season} />
-                  </KeyRow>
+                  <div className={`style-season-wrap ${moveSeasonOpen ? 'is-open' : ''}`} ref={moveSeasonRef}>
+                    <KeyRow
+                      label="Season"
+                      fieldView={style.fields.season}
+                      open={expandedField === 'season'}
+                      onToggle={() => setExpandedField(expandedField === 'season' ? null : 'season')}
+                      revisions={historyByField.get('season') ?? []}
+                      onChanged={() => noteChecked(style.fields.season)}
+                      currency={style.fields.currency}
+                      secondaryAction={
+                        <button
+                          type="button"
+                          aria-haspopup="menu"
+                          aria-expanded={moveSeasonOpen}
+                          disabled={moveSeasonBusy}
+                          onClick={() => toggleMoveSeason()}
+                        >
+                          Move
+                        </button>
+                      }
+                    >
+                      <FactValue fact={seasonFact} />
+                      <FactNote fact={seasonFact} fieldView={style.fields.season} />
+                    </KeyRow>
+                    {moveSeasonOpen ? (
+                      <MoveSeasonPopover
+                        currentSeasonId={loaded.seasonId ?? null}
+                        seasons={seasons}
+                        loading={seasonsLoading}
+                        error={seasonsError}
+                        busy={moveSeasonBusy}
+                        onRetry={() => void loadSeasonsForMove()}
+                        onPick={(id) => void assignSeason(id)}
+                      />
+                    ) : null}
+                  </div>
                 )}
               </div>
               {extraChecks.length > 0 ? (
@@ -759,6 +915,7 @@ function KeyRow({
   revisions,
   onChanged,
   currency,
+  secondaryAction,
   children,
 }: {
   label: string;
@@ -768,6 +925,7 @@ function KeyRow({
   revisions: FieldRevision[];
   onChanged: () => void;
   currency?: StyleFieldView;
+  secondaryAction?: ReactNode;
   children: ReactNode;
 }) {
   const canCheck = Boolean(fieldView?.confirmationId) && Boolean(fieldView && isActionableConfirmationStatus(fieldView.confirmationStatus));
@@ -775,10 +933,15 @@ function KeyRow({
     <div className="key-row fact">
       <div className="l">{label}</div>
       <div className="v">{children}</div>
-      {canCheck ? (
-        <button type="button" aria-expanded={open} onClick={onToggle}>
-          Check
-        </button>
+      {canCheck || secondaryAction ? (
+        <span className="key-row-actions">
+          {canCheck ? (
+            <button type="button" aria-expanded={open} onClick={onToggle}>
+              Check
+            </button>
+          ) : null}
+          {secondaryAction}
+        </span>
       ) : (
         <span />
       )}
@@ -787,6 +950,87 @@ function KeyRow({
           <FieldBlock field={fieldView} revisions={revisions} onChanged={onChanged} compact currency={currency} />
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function MoveSeasonPopover({
+  currentSeasonId,
+  seasons,
+  loading,
+  error,
+  busy,
+  onRetry,
+  onPick,
+}: {
+  currentSeasonId: string | null;
+  seasons: Season[];
+  loading: boolean;
+  error: string | null;
+  busy: boolean;
+  onRetry: () => void;
+  onPick: (seasonId: string | null) => void;
+}) {
+  return (
+    <div className="move-season-menu" role="menu" aria-label="Move to season">
+      <div className="move-season-head">Move to season</div>
+      {loading ? (
+        <div className="season-menu-status">Loading seasons…</div>
+      ) : error ? (
+        <div className="season-menu-error">
+          <span>{error}</span>
+          <button type="button" className="season-menu-retry" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      ) : seasons.length === 0 ? (
+        <div className="season-menu-status">
+          No seasons yet. <Link to="/">Create a season on the Range board</Link>.
+        </div>
+      ) : (
+        <>
+          {seasons.map((item) => {
+            const active = currentSeasonId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                className={`move-season-option ${active ? 'is-active' : ''}`}
+                disabled={busy}
+                onClick={() => onPick(item.id)}
+              >
+                <span className="season-menu-tick" aria-hidden="true">
+                  {active ? '✓' : ''}
+                </span>
+                <span className="season-menu-copy">
+                  <strong>{item.name}</strong>
+                  <small>
+                    {item.isCurrent
+                      ? 'Current season'
+                      : `${seasonStatusLabel(item, { compact: true })} · ${item.styleCount} ${item.styleCount === 1 ? 'style' : 'styles'}`}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
+          {currentSeasonId ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="move-season-clear"
+              disabled={busy}
+              onClick={() => onPick(null)}
+            >
+              Remove from season
+            </button>
+          ) : null}
+        </>
+      )}
+      <p className="move-season-note">
+        The style keeps its emails, files and history. Future emails about it still land here.
+      </p>
     </div>
   );
 }

@@ -1,4 +1,10 @@
 import type { InboxEmail } from './lib/inbox';
+import type {
+  RangeImportCommitResult,
+  RangeImportDraft,
+  RangeImportMapping,
+  RangeImportPreview,
+} from './lib/range-import';
 import type { InboxProgress } from './lib/inbox-progress';
 import type {
   Brand,
@@ -10,6 +16,9 @@ import type {
   CreateStyleFromEmailInput,
   CreateStyleFromEmailResult,
   DuplicateReview,
+  Season,
+  SeasonListResponse,
+  SeasonStatus,
   StyleCard,
   StyleDraft,
   StyleEmail,
@@ -348,13 +357,35 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  listStyles(query: { stage?: string; status?: string; search?: string; limit?: number } = {}) {
+  listStyles(query: { stage?: string; status?: string; search?: string; seasonId?: string; limit?: number } = {}) {
     const params = new URLSearchParams();
     params.set('limit', String(query.limit ?? 100));
     if (query.stage) params.set('stage', query.stage);
     if (query.status) params.set('status', query.status);
     if (query.search) params.set('search', query.search);
+    if (query.seasonId) params.set('seasonId', query.seasonId);
     return request<StyleCard[]>(`/api/v1/styles?${params.toString()}`);
+  },
+  listSeasons() {
+    return request<SeasonListResponse>('/api/v1/seasons');
+  },
+  createSeason(input: { name: string; status?: SeasonStatus; isCurrent?: boolean }) {
+    return request<Season>('/api/v1/seasons', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  updateSeason(seasonId: string, input: { name?: string; status?: SeasonStatus; isCurrent?: boolean }) {
+    return request<Season>(`/api/v1/seasons/${seasonId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  assignStyleSeason(styleId: string, seasonId: string | null) {
+    return request<StyleCard>(`/api/v1/styles/${styleId}/season`, {
+      method: 'PATCH',
+      body: JSON.stringify({ seasonId }),
+    });
   },
   /** Styles currently on the Range board. Uses the list total, not one page of cards. */
   async countStyles() {
@@ -527,6 +558,56 @@ export const api = {
   },
   removeEmailAccount(id: string) {
     return request<void>(`/api/v1/email-accounts/${id}`, { method: 'DELETE' });
+  },
+  createRangeImportFromFile(file: File) {
+    const body = new FormData();
+    body.append('file', file, file.name);
+    return request<RangeImportDraft>('/api/v1/range-imports', { method: 'POST', body });
+  },
+  createRangeImportFromPaste(text: string) {
+    return request<RangeImportDraft>('/api/v1/range-imports', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  },
+  getRangeImport(id: string) {
+    return request<RangeImportDraft>(`/api/v1/range-imports/${id}`);
+  },
+  updateRangeImport(id: string, mapping: RangeImportMapping) {
+    return request<RangeImportDraft>(`/api/v1/range-imports/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(mapping),
+    });
+  },
+  previewRangeImport(id: string) {
+    return request<RangeImportPreview>(`/api/v1/range-imports/${id}/preview`, {
+      method: 'POST',
+      body: '{}',
+    });
+  },
+  decideRangeImportDuplicate(
+    id: string,
+    input: { groupId: string; action: { type: 'use-row'; rowNumber: number } | { type: 'skip-all' } },
+  ) {
+    return request<RangeImportPreview>(`/api/v1/range-imports/${id}/decisions/duplicates`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  decideRangeImportConflict(
+    id: string,
+    input: { styleId: string; field: string; rowNumber: number; choice: 'keep-existing' | 'use-spreadsheet' },
+  ) {
+    return request<RangeImportPreview>(`/api/v1/range-imports/${id}/decisions/conflicts`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  commitRangeImport(id: string, previewToken: string) {
+    return request<RangeImportCommitResult>(`/api/v1/range-imports/${id}/commit`, {
+      method: 'POST',
+      body: JSON.stringify({ previewToken }),
+    });
   },
   listMembers() {
     const workspaceId = getWorkspaceId();

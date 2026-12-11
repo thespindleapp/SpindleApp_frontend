@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { EmptyGhosts } from '../components/EmptyGhosts';
+import { RangeImportModal } from '../components/RangeImportModal';
+import { SeasonModal } from '../components/SeasonModal';
 import { HangerRail } from '../components/EmptyMarks';
 import { FieldBlock } from '../components/FieldBlock';
 import { GarmentMark } from '../components/GarmentMark';
@@ -17,6 +19,12 @@ import {
   styleCreatedFromEmail,
 } from '../lib/board';
 import { CURRENT_SEASON } from '../lib/empty';
+import {
+  defaultSeasonSelection,
+  filterStylesBySeason,
+  seasonStatusLabel,
+  type SeasonFilterValue,
+} from '../lib/seasons';
 import { publishLoadedRangeCount } from '../lib/range-count';
 import { correctionPayload, fieldLabel, formatFieldValue, isCheckedStatus, styleTitle } from '../lib/format';
 import {
@@ -36,7 +44,7 @@ import {
 } from '../lib/range';
 import { pickForwardingAddress } from '../lib/shell';
 import { colourChips, washFor } from '../lib/garment';
-import type { StyleCard, StyleFieldView } from '../types';
+import type { Season, StyleCard, StyleFieldView } from '../types';
 
 type SortKey = 'styleNumber' | 'name' | 'quantity' | 'cost' | 'delivery' | 'status' | 'stage';
 type BoardLayout = 'gallery' | 'table';
@@ -95,6 +103,17 @@ function statusText(field: StyleFieldView | undefined): string {
 
 export function BoardPage() {
   const [styles, setStyles] = useState<StyleCard[]>([]);
+  const [seasons, setSeasons] = useState<Season[]>([]);
+  const [unassignedCount, setUnassignedCount] = useState(0);
+  const [seasonsLoading, setSeasonsLoading] = useState(true);
+  const [seasonsError, setSeasonsError] = useState<string | null>(null);
+  const [selectedSeason, setSelectedSeason] = useState<SeasonFilterValue>('ALL');
+  const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
+  const [seasonModal, setSeasonModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    season: Season | null;
+  }>({ open: false, mode: 'create', season: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<string>('ALL');
@@ -121,18 +140,56 @@ export function BoardPage() {
   const [forwardAddress, setForwardAddress] = useState<string | null | undefined>(undefined);
   const [addressCopied, setAddressCopied] = useState(false);
   const [soonNote, setSoonNote] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const copiedTimer = useRef<number | null>(null);
+  const seasonMenuRef = useRef<HTMLDivElement>(null);
+  const seasonPickedByUser = useRef(false);
 
   async function load() {
     setError(null);
+    setSeasonsError(null);
+    setSeasonsLoading(true);
     try {
-      const items = await api.listStyles();
+      const seasonsPromise =
+        typeof api.listSeasons === 'function'
+          ? api.listSeasons().then(
+            (value) => ({ ok: true as const, value }),
+            (err: unknown) => ({
+              ok: false as const,
+              message: err instanceof Error ? err.message : 'Unable to load seasons',
+            }),
+          )
+          : Promise.resolve({ ok: true as const, value: { items: [] as Season[], unassignedCount: 0 } });
+
+      const [items, seasonsResult] = await Promise.all([api.listStyles(), seasonsPromise]);
       setStyles(items);
       publishLoadedRangeCount(items.length);
+
+      if (seasonsResult.ok) {
+        const nextSeasons = Array.isArray(seasonsResult.value?.items) ? seasonsResult.value.items : [];
+        const safeItems = Array.isArray(items) ? items : [];
+        setSeasons(nextSeasons);
+        setUnassignedCount(
+          typeof seasonsResult.value?.unassignedCount === 'number'
+            ? seasonsResult.value.unassignedCount
+            : safeItems.filter((style) => !style.seasonRecord && !style.seasonId).length,
+        );
+        setSelectedSeason((current) => {
+          if (seasonPickedByUser.current) {
+            if (current === 'ALL' || current === 'UNASSIGNED') return current;
+            if (nextSeasons.some((s) => s.id === current)) return current;
+          }
+          return defaultSeasonSelection(nextSeasons, safeItems);
+        });
+      } else {
+        setSeasons([]);
+        setSeasonsError(seasonsResult.message);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load board');
     } finally {
       setLoading(false);
+      setSeasonsLoading(false);
     }
   }
 
@@ -166,18 +223,38 @@ export function BoardPage() {
   }, [loading, error, styles.length]);
 
   useEffect(() => {
+    if (!seasonMenuOpen) return;
+    function onPointer(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (seasonMenuRef.current?.contains(target)) return;
+      setSeasonMenuOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSeasonMenuOpen(false);
+    }
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [seasonMenuOpen]);
+
+  useEffect(() => {
     return () => {
       if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
     };
   }, []);
 
-  const totals = useMemo(() => orderTotals(styles), [styles]);
+  const seasonScopedStyles = useMemo(() => filterStylesBySeason(styles, selectedSeason), [styles, selectedSeason]);
+  const totals = useMemo(() => orderTotals(seasonScopedStyles), [seasonScopedStyles]);
 
   const stats = useMemo(() => {
     let blockedCount = 0;
     let shipCount = 0;
     let attentionCount = 0;
-    for (const style of styles) {
+    for (const style of seasonScopedStyles) {
       const styleStatus = statusText(style.fields.status).toUpperCase();
       const confirmedStage = boardColumnForStyle(style);
       if (styleStatus === 'BLOCKED') blockedCount += 1;
@@ -187,20 +264,20 @@ export function BoardPage() {
       }
     }
     return { blockedCount, shipCount, attentionCount };
-  }, [styles]);
+  }, [seasonScopedStyles]);
 
   const stageCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: styles.length, UNCONFIRMED: 0 };
+    const counts: Record<string, number> = { ALL: seasonScopedStyles.length, UNCONFIRMED: 0 };
     for (const col of STAGE_COLUMNS) counts[col] = 0;
-    for (const style of styles) {
+    for (const style of seasonScopedStyles) {
       const confirmedStage = boardColumnForStyle(style);
       counts[confirmedStage] = (counts[confirmedStage] ?? 0) + 1;
     }
     return counts;
-  }, [styles]);
+  }, [seasonScopedStyles]);
 
   const filteredStyles = useMemo(() => {
-    return styles
+    return seasonScopedStyles
       .filter((style) => {
         if (stageFilter !== 'ALL' && boardColumnForStyle(style) !== stageFilter) return false;
         if (statusFilter !== 'ALL') {
@@ -258,7 +335,7 @@ export function BoardPage() {
         }
         return sortAsc ? left.localeCompare(right) : right.localeCompare(left);
       });
-  }, [styles, stageFilter, statusFilter, searchQuery, sortKey, sortAsc]);
+  }, [seasonScopedStyles, stageFilter, statusFilter, searchQuery, sortKey, sortAsc]);
 
   const checks = useMemo(() => outstandingChecks(filteredStyles), [filteredStyles]);
   const groups = useMemo(() => boardGroups(filteredStyles, groupBy), [filteredStyles, groupBy]);
@@ -281,10 +358,30 @@ export function BoardPage() {
     }
   }
 
+  function pickSeason(value: SeasonFilterValue) {
+    seasonPickedByUser.current = true;
+    setSelectedSeason(value);
+    setSeasonMenuOpen(false);
+  }
+
+  function openNewSeason() {
+    setSeasonMenuOpen(false);
+    setSeasonModal({ open: true, mode: 'create', season: null });
+  }
+
+  function openEditSeason(season: Season) {
+    setSeasonMenuOpen(false);
+    setSeasonModal({ open: true, mode: 'edit', season });
+  }
+
   function resetFilters() {
     setStageFilter('ALL');
     setStatusFilter('ALL');
     setSearchQuery('');
+    if (seasons.length > 0 && selectedSeason !== 'ALL') {
+      seasonPickedByUser.current = true;
+      setSelectedSeason('ALL');
+    }
   }
 
   function toggleField(field: RangeField) {
@@ -328,6 +425,27 @@ export function BoardPage() {
   const workspaceEmpty = !loading && !error && styles.length === 0;
   const filtersEmpty = !loading && !error && styles.length > 0 && filteredStyles.length === 0;
   const history = historyEntries(historyStyles);
+  const activeSeason = seasons.find((season) => season.id === selectedSeason) ?? null;
+  const seasonChipLabel =
+    selectedSeason === 'UNASSIGNED'
+      ? 'No season'
+      : activeSeason
+        ? activeSeason.name
+        : seasons.length > 0
+          ? 'All seasons'
+          : CURRENT_SEASON;
+  const rangeHeading =
+    selectedSeason === 'UNASSIGNED'
+      ? 'Unassigned styles'
+      : activeSeason
+        ? `${activeSeason.name} range`
+        : seasons.length > 0
+          ? 'All seasons'
+          : `${CURRENT_SEASON} range`;
+  const computedUnassignedCount =
+    seasons.length > 0
+      ? Math.max(unassignedCount, styles.filter((style) => !style.seasonRecord && !style.seasonId).length)
+      : styles.filter((style) => !style.seasonRecord && !style.seasonId).length;
 
   async function copyForwardingAddress() {
     if (!forwardAddress || !navigator.clipboard?.writeText) return;
@@ -361,9 +479,25 @@ export function BoardPage() {
           {workspaceEmpty ? (
             <div className="range-hero is-empty">
               <div>
-                <SeasonChip />
+                <SeasonChip
+                  label={seasonChipLabel}
+                  seasons={seasons}
+                  selectedSeason={selectedSeason}
+                  unassignedCount={computedUnassignedCount}
+                  totalStyles={styles.length}
+                  menuOpen={seasonMenuOpen}
+                  menuRef={seasonMenuRef}
+                  loading={seasonsLoading}
+                  error={seasonsError}
+                  forwardAddress={forwardAddress}
+                  onToggleMenu={() => setSeasonMenuOpen((open) => !open)}
+                  onSelectSeason={pickSeason}
+                  onNewSeason={openNewSeason}
+                  onEditSeason={openEditSeason}
+                  onRetry={() => void load()}
+                />
                 <div className="range-title">
-                  <h1>{CURRENT_SEASON} range</h1>
+                  <h1>{rangeHeading}</h1>
                   <span className="range-count">· 0 styles</span>
                 </div>
               </div>
@@ -372,11 +506,27 @@ export function BoardPage() {
             <>
               <div className="range-hero">
                 <div>
-                  <SeasonChip />
+                  <SeasonChip
+                    label={seasonChipLabel}
+                    seasons={seasons}
+                    selectedSeason={selectedSeason}
+                    unassignedCount={computedUnassignedCount}
+                    totalStyles={styles.length}
+                    menuOpen={seasonMenuOpen}
+                    menuRef={seasonMenuRef}
+                    loading={seasonsLoading}
+                    error={seasonsError}
+                    forwardAddress={forwardAddress}
+                    onToggleMenu={() => setSeasonMenuOpen((open) => !open)}
+                    onSelectSeason={pickSeason}
+                    onNewSeason={openNewSeason}
+                    onEditSeason={openEditSeason}
+                    onRetry={() => void load()}
+                  />
                   <div className="range-title">
-                    <h1>{CURRENT_SEASON} range</h1>
+                    <h1>{rangeHeading}</h1>
                     <span className="range-count">
-                      · {styles.length} {styles.length === 1 ? 'style' : 'styles'}
+                      · {seasonScopedStyles.length} {seasonScopedStyles.length === 1 ? 'style' : 'styles'}
                     </span>
                   </div>
                 </div>
@@ -473,6 +623,9 @@ export function BoardPage() {
                   </div>
                 </div>
                 <div className="range-toolbar-end">
+                  <button className="btn btn-secondary" type="button" onClick={() => setImportOpen(true)}>
+                    Import range sheet
+                  </button>
                   <div className="inbox-seg range-size" role="group" aria-label="Card size">
                     {(
                       [
@@ -498,11 +651,20 @@ export function BoardPage() {
                 </div>
               </div>
               <div className="range-bar-sub">
+                {seasons.length > 0 && selectedSeason !== 'ALL' ? (
+                  <span className="range-season-pill">
+                    <span>Season</span>
+                    <strong>{selectedSeason === 'UNASSIGNED' ? 'No season' : activeSeason?.name}</strong>
+                    <button type="button" aria-label="Clear season filter" onClick={() => pickSeason('ALL')}>
+                      ×
+                    </button>
+                  </span>
+                ) : null}
                 <button className="range-add-filter" type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
                   + Filter
                 </button>
                 <div className="range-showing">
-                  Showing <span className="count-num">{filteredStyles.length}</span> of {styles.length} styles
+                  Showing <span className="count-num">{filteredStyles.length}</span> of {seasonScopedStyles.length} styles
                 </div>
                 <span className="range-sorted">Sorted by {SORT_LABEL[sortKey]}</span>
                 <div className="search">
@@ -529,70 +691,70 @@ export function BoardPage() {
             ) : null}
 
             {filtersOpen ? (
-            <>
-            <div className="fs-statuses">
-              <span className="fs-l">Status</span>
-              <button className={`s-chip ${statusFilter === 'ALL' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('ALL')}>
-                All <span className="count">{styles.length}</span>
-              </button>
-              <button
-                className={`s-chip alert ${statusFilter === 'attention' ? 'active' : ''}`}
-                type="button"
-                onClick={() => setStatusFilter('attention')}
-              >
-                Need attention <span className="count">{stats.attentionCount}</span>
-              </button>
-              <button
-                className={`s-chip ${statusFilter === 'blocked' ? 'active' : ''}`}
-                type="button"
-                onClick={() => setStatusFilter('blocked')}
-              >
-                Blocked <span className="count">{stats.blockedCount}</span>
-              </button>
-              <button className={`s-chip ${statusFilter === 'waiting' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('waiting')}>
-                Waiting
-              </button>
-              <button className={`s-chip ${statusFilter === 'on_track' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('on_track')}>
-                On track
-              </button>
-              <button className={`s-chip ${statusFilter === 'shipped' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('shipped')}>
-                Shipped
-              </button>
-            </div>
-
-            <div className="fs-stages">
-              <span className="fs-l">At Stage</span>
-              <div className="stage-rail">
-                <div className={`stage-cell all ${stageFilter === 'ALL' ? 'active' : ''}`} onClick={() => setStageFilter('ALL')}>
-                  <span className="stage-dot" />
-                  <span className="stage-name">All</span>
-                  <span className="stage-count">{stageCounts.ALL ?? 0}</span>
-                </div>
-                {STAGE_COLUMNS.map((stage) => (
-                  <div
-                    key={stage}
-                    className={`stage-cell ${stageFilter === stage ? 'active' : ''}`}
-                    onClick={() => setStageFilter(stage)}
+              <>
+                <div className="fs-statuses">
+                  <span className="fs-l">Status</span>
+                  <button className={`s-chip ${statusFilter === 'ALL' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('ALL')}>
+                    All <span className="count">{seasonScopedStyles.length}</span>
+                  </button>
+                  <button
+                    className={`s-chip alert ${statusFilter === 'attention' ? 'active' : ''}`}
+                    type="button"
+                    onClick={() => setStatusFilter('attention')}
                   >
-                    <span className="stage-dot" />
-                    <span className="stage-name">{STAGE_FILTER_LABELS[stage] ?? stage}</span>
-                    <span className="stage-count">{stageCounts[stage] ?? 0}</span>
-                  </div>
-                ))}
-                <div
-                  className={`stage-cell ${stageFilter === 'UNCONFIRMED' ? 'active' : ''}`}
-                  onClick={() => setStageFilter('UNCONFIRMED')}
-                >
-                  <span className="stage-dot" style={{ borderColor: 'var(--ochre)' }} />
-                  <span className="stage-name">Unchecked</span>
-                  <span className="stage-count">{stageCounts.UNCONFIRMED ?? 0}</span>
+                    Need attention <span className="count">{stats.attentionCount}</span>
+                  </button>
+                  <button
+                    className={`s-chip ${statusFilter === 'blocked' ? 'active' : ''}`}
+                    type="button"
+                    onClick={() => setStatusFilter('blocked')}
+                  >
+                    Blocked <span className="count">{stats.blockedCount}</span>
+                  </button>
+                  <button className={`s-chip ${statusFilter === 'waiting' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('waiting')}>
+                    Waiting
+                  </button>
+                  <button className={`s-chip ${statusFilter === 'on_track' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('on_track')}>
+                    On track
+                  </button>
+                  <button className={`s-chip ${statusFilter === 'shipped' ? 'active' : ''}`} type="button" onClick={() => setStatusFilter('shipped')}>
+                    Shipped
+                  </button>
                 </div>
-              </div>
-            </div>
-            </>
+
+                <div className="fs-stages">
+                  <span className="fs-l">At Stage</span>
+                  <div className="stage-rail">
+                    <div className={`stage-cell all ${stageFilter === 'ALL' ? 'active' : ''}`} onClick={() => setStageFilter('ALL')}>
+                      <span className="stage-dot" />
+                      <span className="stage-name">All</span>
+                      <span className="stage-count">{stageCounts.ALL ?? 0}</span>
+                    </div>
+                    {STAGE_COLUMNS.map((stage) => (
+                      <div
+                        key={stage}
+                        className={`stage-cell ${stageFilter === stage ? 'active' : ''}`}
+                        onClick={() => setStageFilter(stage)}
+                      >
+                        <span className="stage-dot" />
+                        <span className="stage-name">{STAGE_FILTER_LABELS[stage] ?? stage}</span>
+                        <span className="stage-count">{stageCounts[stage] ?? 0}</span>
+                      </div>
+                    ))}
+                    <div
+                      className={`stage-cell ${stageFilter === 'UNCONFIRMED' ? 'active' : ''}`}
+                      onClick={() => setStageFilter('UNCONFIRMED')}
+                    >
+                      <span className="stage-dot" style={{ borderColor: 'var(--ochre)' }} />
+                      <span className="stage-name">Unchecked</span>
+                      <span className="stage-count">{stageCounts.UNCONFIRMED ?? 0}</span>
+                    </div>
+                  </div>
+                </div>
+              </>
             ) : null}
 
-            {stageFilter !== 'ALL' || statusFilter !== 'ALL' || searchQuery ? (
+            {stageFilter !== 'ALL' || statusFilter !== 'ALL' || searchQuery || (seasons.length > 0 && selectedSeason !== 'ALL') ? (
               <div className="fs-result">
                 <button className="reset" type="button" onClick={resetFilters}>
                   Reset filters
@@ -705,187 +867,226 @@ export function BoardPage() {
         ) : null}
 
         <div className="range-scroll">
-        {workspaceEmpty ? (
-          <section className="empty-range" aria-labelledby="workspace-empty-heading">
-            <div className="empty-copy">
-              <HangerRail />
-              <h2 id="workspace-empty-heading">Your range starts with one supplier email.</h2>
-              <p>
-                Forward any email about a style: a cost sheet, a lab dip, a PO. Spindle reads it, makes the style card and puts it on this board.
-              </p>
-              <div className="empty-address-block">
-                <span className="empty-kicker">Your forwarding address</span>
-                {forwardAddress ? (
-                  <div className="empty-address">
-                    <span>{forwardAddress}</span>
-                    <button type="button" onClick={() => void copyForwardingAddress()}>
-                      {addressCopied ? 'Copied' : 'Copy'}
+          {workspaceEmpty ? (
+            <section className="empty-range" aria-labelledby="workspace-empty-heading">
+              <div className="empty-copy">
+                <HangerRail />
+                <h2 id="workspace-empty-heading">Your range starts with one supplier email.</h2>
+                <p>
+                  Forward any email about a style: a cost sheet, a lab dip, a PO. Spindle reads it, makes the style card and puts it on this board.
+                </p>
+                <div className="empty-address-block">
+                  <span className="empty-kicker">Your forwarding address</span>
+                  {forwardAddress ? (
+                    <div className="empty-address">
+                      <span>{forwardAddress}</span>
+                      <button type="button" onClick={() => void copyForwardingAddress()}>
+                        {addressCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                <div className="empty-actions">
+                  <div className="empty-action">
+                    <div>
+                      <strong>Import your range sheet</strong>
+                      <p>XLSX or CSV. Styles appear now, details fill in as emails arrive.</p>
+                    </div>
+                    <button type="button" className="btn btn-secondary" onClick={() => setImportOpen(true)}>
+                      Upload sheet
                     </button>
                   </div>
-                ) : null}
-              </div>
-              <div className="empty-actions">
-                <div className="empty-action">
-                  <div>
-                    <strong>Import your range sheet</strong>
-                    <p>XLSX or CSV. Styles appear now, details fill in as emails arrive.</p>
+                  <div className="empty-action">
+                    <div>
+                      <strong>See it work first</strong>
+                      <p>We send a sample supplier email. Delete the style after.</p>
+                    </div>
+                    <button type="button" className="btn btn-secondary" onClick={() => setSoonNote('Send a sample is not available yet.')}>
+                      Send a sample
+                    </button>
                   </div>
-                  <button type="button" className="btn btn-secondary" onClick={() => setSoonNote('Upload sheet is not available yet.')}>
-                    Upload sheet
-                  </button>
                 </div>
-                <div className="empty-action">
-                  <div>
-                    <strong>See it work first</strong>
-                    <p>We send a sample supplier email. Delete the style after.</p>
-                  </div>
-                  <button type="button" className="btn btn-secondary" onClick={() => setSoonNote('Send a sample is not available yet.')}>
-                    Send a sample
-                  </button>
-                </div>
+                {soonNote ? <p className="empty-step-note">{soonNote}</p> : null}
               </div>
-              {soonNote ? <p className="empty-step-note">{soonNote}</p> : null}
-            </div>
-            <EmptyGhosts />
-            <p className="empty-footnote">
-              Each card shows the garment flat, colourways and nine production stages, from tech pack to shipped.
-            </p>
-          </section>
-        ) : layout === 'gallery' ? (
-          filtersEmpty ? (
-            <EmptyMatch onReset={resetFilters} />
-          ) : (
-            <div className="range-groups">
-              {groups.map((group) => (
-                <section key={group.key}>
-                  {group.label ? <GroupHead group={group} /> : null}
-                  <div className="range-gallery">
-                    {group.styles.map((style) => (
-                      <article
-                        className={`range-card ${selectedIds.has(style.id) ? 'is-selected' : ''} ${style.needsConfirmationCount > 0 ? 'has-check' : ''}`}
-                        key={style.id}
-                      >
-                        <SelectStyle
-                          name={styleTitle(style)}
-                          pressed={selectedIds.has(style.id)}
-                          onToggle={() => toggleSelected(style.id)}
-                        />
-                        <Link className="range-card-link" to={`/styles/${style.id}`}>
-                          <GalleryCard style={style} showField={showField} />
-                        </Link>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          )
-        ) : phone ? (
-          <div className="range-phone-list">
-            {filtersEmpty ? (
+              <EmptyGhosts />
+              <p className="empty-footnote">
+                Each card shows the garment flat, colourways and nine production stages, from tech pack to shipped.
+              </p>
+            </section>
+          ) : layout === 'gallery' ? (
+            filtersEmpty ? (
               <EmptyMatch onReset={resetFilters} />
             ) : (
-              groups.map((group) => (
-                <section key={group.key}>
-                  {group.label ? <GroupHead group={group} counted /> : null}
-                  {group.styles.map((style) => (
-                    <PhoneStyleRow key={style.id} style={style} showField={showField} />
-                  ))}
-                </section>
-              ))
-            )}
-          </div>
-        ) : (
-          <div
-            className="range-table"
-            style={{ ['--range-rest' as string]: columns.filter((column) => column.key !== 'style').map((column) => column.width).join(' ') }}
-          >
-            <div className="range-table-head">
-              {columns.map((column) =>
-                column.sort ? (
-                  <button
-                    key={column.key}
-                    type="button"
-                    className={column.key === 'style' ? 'range-pin' : undefined}
-                    onClick={() => toggleSort(column.sort!)}
-                  >
-                    {column.label}
-                    {sortKey === column.sort ? (sortAsc ? ' ↑' : ' ↓') : ''}
-                  </button>
-                ) : (
-                  <span key={column.key}>{column.label}</span>
-                ),
+              <div className="range-groups">
+                {groups.map((group) => (
+                  <section key={group.key}>
+                    {group.label ? <GroupHead group={group} /> : null}
+                    <div className="range-gallery">
+                      {group.styles.map((style) => (
+                        <article
+                          className={`range-card ${selectedIds.has(style.id) ? 'is-selected' : ''} ${style.needsConfirmationCount > 0 ? 'has-check' : ''}`}
+                          key={style.id}
+                        >
+                          <SelectStyle
+                            name={styleTitle(style)}
+                            pressed={selectedIds.has(style.id)}
+                            onToggle={() => toggleSelected(style.id)}
+                          />
+                          <Link className="range-card-link" to={`/styles/${style.id}`}>
+                            <GalleryCard style={style} showField={showField} />
+                          </Link>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )
+          ) : phone ? (
+            <div className="range-phone-list">
+              {filtersEmpty ? (
+                <EmptyMatch onReset={resetFilters} />
+              ) : (
+                groups.map((group) => (
+                  <section key={group.key}>
+                    {group.label ? <GroupHead group={group} counted /> : null}
+                    {group.styles.map((style) => (
+                      <PhoneStyleRow key={style.id} style={style} showField={showField} />
+                    ))}
+                  </section>
+                ))
               )}
             </div>
-            {filtersEmpty ? (
-              <EmptyMatch onReset={resetFilters} />
-            ) : (
-              groups.map((group) => (
-                <div key={group.key}>
-                  {group.label ? <GroupHead group={group} /> : null}
-                  {group.styles.map((style) => (
-                    <div className={`range-table-row ${selectedIds.has(style.id) ? 'is-selected' : ''}`} key={style.id}>
-                      <div className="range-cell range-pin">
-                        <SelectStyle
-                          name={styleTitle(style)}
-                          pressed={selectedIds.has(style.id)}
-                          onToggle={() => toggleSelected(style.id)}
-                        />
-                        <Link className="range-style-link" to={`/styles/${style.id}`}>
-                          <TableCell column="style" style={style} showField={showField} />
-                        </Link>
-                      </div>
-                      {columns
-                        .filter((column) => column.key !== 'style')
-                        .map((column) => (
-                          <span className={`range-cell${column.key === 'stage' ? ' is-stage' : ''}${column.key === 'status' ? ' is-status' : ''}`} key={column.key}>
-                            <TableCell column={column.key} style={style} showField={showField} />
-                          </span>
-                        ))}
-                    </div>
-                  ))}
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {styles.length > 0 ? (
-          <div className="range-legend">
-            <span>
-              <span className="butter-pip" aria-hidden="true" />
-              Not checked yet
-              <span className="range-legend-more">. A number beside the dot counts values waiting on that style.</span>
-            </span>
-            <span>
-              <span className="range-disagree" aria-hidden="true">
-                !
-              </span>
-              Emails disagree
-            </span>
-            <span>
-              <span className="range-new">New</span>
-              Created from an email. These styles are listed first.
-            </span>
-          </div>
-        ) : null}
-
-        {phone && checks.length > 0 ? (
-          <div className="range-check-bar">
-            <button
-              type="button"
-              onClick={() => {
-                setCheckIndex(0);
-                setCheckEditing(false);
-                setCheckOpen(true);
-              }}
+          ) : (
+            <div
+              className="range-table"
+              style={{ ['--range-rest' as string]: columns.filter((column) => column.key !== 'style').map((column) => column.width).join(' ') }}
             >
-              Check {checks.length}
-            </button>
-          </div>
-        ) : null}
+              <div className="range-table-head">
+                {columns.map((column) =>
+                  column.sort ? (
+                    <button
+                      key={column.key}
+                      type="button"
+                      className={column.key === 'style' ? 'range-pin' : undefined}
+                      onClick={() => toggleSort(column.sort!)}
+                    >
+                      {column.label}
+                      {sortKey === column.sort ? (sortAsc ? ' ↑' : ' ↓') : ''}
+                    </button>
+                  ) : (
+                    <span key={column.key}>{column.label}</span>
+                  ),
+                )}
+              </div>
+              {filtersEmpty ? (
+                <EmptyMatch onReset={resetFilters} />
+              ) : (
+                groups.map((group) => (
+                  <div key={group.key}>
+                    {group.label ? <GroupHead group={group} /> : null}
+                    {group.styles.map((style) => (
+                      <div className={`range-table-row ${selectedIds.has(style.id) ? 'is-selected' : ''}`} key={style.id}>
+                        <div className="range-cell range-pin">
+                          <SelectStyle
+                            name={styleTitle(style)}
+                            pressed={selectedIds.has(style.id)}
+                            onToggle={() => toggleSelected(style.id)}
+                          />
+                          <Link className="range-style-link" to={`/styles/${style.id}`}>
+                            <TableCell column="style" style={style} showField={showField} />
+                          </Link>
+                        </div>
+                        {columns
+                          .filter((column) => column.key !== 'style')
+                          .map((column) => (
+                            <span className={`range-cell${column.key === 'stage' ? ' is-stage' : ''}${column.key === 'status' ? ' is-status' : ''}`} key={column.key}>
+                              <TableCell column={column.key} style={style} showField={showField} />
+                            </span>
+                          ))}
+                      </div>
+                    ))}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {styles.length > 0 ? (
+            <div className="range-legend">
+              <span>
+                <span className="butter-pip" aria-hidden="true" />
+                Not checked yet
+                <span className="range-legend-more">. A number beside the dot counts values waiting on that style.</span>
+              </span>
+              <span>
+                <span className="range-disagree" aria-hidden="true">
+                  !
+                </span>
+                Emails disagree
+              </span>
+              <span>
+                <span className="range-new">New</span>
+                Created from an email. These styles are listed first.
+              </span>
+            </div>
+          ) : null}
+
+          {phone && checks.length > 0 ? (
+            <div className="range-check-bar">
+              <button
+                type="button"
+                onClick={() => {
+                  setCheckIndex(0);
+                  setCheckEditing(false);
+                  setCheckOpen(true);
+                }}
+              >
+                Check {checks.length}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
+      <RangeImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onCommitted={() => {
+          void load();
+        }}
+      />
+      <SeasonModal
+        open={seasonModal.open}
+        mode={seasonModal.mode}
+        season={seasonModal.season}
+        seasons={seasons}
+        forwardAddress={forwardAddress}
+        onClose={() => setSeasonModal((current) => ({ ...current, open: false }))}
+        onSaved={(savedSeason, options) => {
+          setSeasonModal({ open: false, mode: 'create', season: null });
+          setSeasons((current) => {
+            const next = current.some((item) => item.id === savedSeason.id)
+              ? current.map((item) =>
+                item.id === savedSeason.id
+                  ? savedSeason
+                  : savedSeason.isCurrent
+                    ? { ...item, isCurrent: false }
+                    : item,
+              )
+              : [
+                savedSeason,
+                ...(savedSeason.isCurrent ? current.map((item) => ({ ...item, isCurrent: false })) : current),
+              ];
+            return next;
+          });
+          seasonPickedByUser.current = true;
+          setSelectedSeason(savedSeason.id);
+          void load();
+          if (options?.startImport) {
+            setImportOpen(true);
+          }
+        }}
+      />
     </>
   );
 }
@@ -1096,7 +1297,12 @@ function TableCell({
   if (column === 'quantity') return <FactBit fact={displayFact(style.fields.quantity)} />;
   if (column === 'delivery') return <FactBit fact={displayFact(style.fields.deliveryDate)} />;
   if (column === 'fabric') return <FactBit fact={displayFact(style.fields.fabric)} />;
-  if (column === 'season') return <FactBit fact={displayFact(style.fields.season)} />;
+  if (column === 'season') {
+    const fact = style.seasonRecord
+      ? { text: style.seasonRecord.name, unchecked: false, disagree: false }
+      : displayFact(style.fields.season);
+    return <FactBit fact={fact} />;
+  }
   if (column === 'currency') return <FactBit fact={displayFact(style.fields.currency)} />;
   const latest = latestUpdate(style);
   return (
@@ -1216,18 +1422,154 @@ function SelectStyle({ name, pressed, onToggle }: { name: string; pressed: boole
   );
 }
 
-function SeasonChip() {
+function SeasonChip({
+  label,
+  seasons,
+  selectedSeason,
+  unassignedCount,
+  totalStyles,
+  menuOpen,
+  menuRef,
+  loading,
+  error,
+  forwardAddress,
+  onToggleMenu,
+  onSelectSeason,
+  onNewSeason,
+  onEditSeason,
+  onRetry,
+}: {
+  label: string;
+  seasons: Season[];
+  selectedSeason: SeasonFilterValue;
+  unassignedCount: number;
+  totalStyles: number;
+  menuOpen: boolean;
+  menuRef: React.RefObject<HTMLDivElement>;
+  loading: boolean;
+  error: string | null;
+  forwardAddress: string | null | undefined;
+  onToggleMenu: () => void;
+  onSelectSeason: (value: SeasonFilterValue) => void;
+  onNewSeason: () => void;
+  onEditSeason: (season: Season) => void;
+  onRetry: () => void;
+}) {
   return (
-    <div className="season-row">
-      <span className="season-chip">
-        {CURRENT_SEASON}
+    <div className="season-row" ref={menuRef}>
+      <button
+        type="button"
+        className="season-chip"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={onToggleMenu}
+      >
+        <span>{label}</span>
         <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true">
           <path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
-      </span>
-      <button type="button" className="season-add" disabled title="Not available yet">
+      </button>
+      <button type="button" className="season-add" onClick={onNewSeason}>
         + Season
       </button>
+
+      {menuOpen ? (
+        <div className="season-menu" role="menu" aria-label="Seasons">
+          {loading && seasons.length === 0 ? (
+            <div className="season-menu-status">Loading seasons…</div>
+          ) : error ? (
+            <div className="season-menu-error">
+              <span>{error}</span>
+              <button type="button" className="season-menu-retry" onClick={onRetry}>
+                Retry
+              </button>
+            </div>
+          ) : seasons.length === 0 ? (
+            <div className="season-menu-status">No seasons yet. Create one to organise styles by season.</div>
+          ) : (
+            <>
+              {seasons.map((season) => {
+                const active = selectedSeason === season.id;
+                return (
+                  <div key={season.id} className={`season-menu-item ${active ? 'is-active' : ''}`}>
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      className="season-menu-pick"
+                      onClick={() => onSelectSeason(season.id)}
+                    >
+                      <span className="season-menu-tick" aria-hidden="true">
+                        {active ? '✓' : ''}
+                      </span>
+                      <span className="season-menu-copy">
+                        <strong>{season.name}</strong>
+                        <small>{seasonStatusLabel(season)}</small>
+                      </span>
+                      <span className="season-menu-count">{season.styleCount}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="season-menu-edit"
+                      aria-label={`Edit ${season.name}`}
+                      onClick={() => onEditSeason(season)}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                );
+              })}
+              {unassignedCount > 0 ? (
+                <div className={`season-menu-item ${selectedSeason === 'UNASSIGNED' ? 'is-active' : ''}`}>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selectedSeason === 'UNASSIGNED'}
+                    className="season-menu-pick"
+                    onClick={() => onSelectSeason('UNASSIGNED')}
+                  >
+                    <span className="season-menu-tick" aria-hidden="true">
+                      {selectedSeason === 'UNASSIGNED' ? '✓' : ''}
+                    </span>
+                    <span className="season-menu-copy">
+                      <strong>No season</strong>
+                      <small>Styles without a season yet</small>
+                    </span>
+                    <span className="season-menu-count">{unassignedCount}</span>
+                  </button>
+                </div>
+              ) : null}
+              <div className={`season-menu-item ${selectedSeason === 'ALL' ? 'is-active' : ''}`}>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selectedSeason === 'ALL'}
+                  className="season-menu-pick"
+                  onClick={() => onSelectSeason('ALL')}
+                >
+                  <span className="season-menu-tick" aria-hidden="true">
+                    {selectedSeason === 'ALL' ? '✓' : ''}
+                  </span>
+                  <span className="season-menu-copy">
+                    <strong>All seasons</strong>
+                    <small>Every style on this board</small>
+                  </span>
+                  <span className="season-menu-count">{totalStyles}</span>
+                </button>
+              </div>
+            </>
+          )}
+          <div className="season-menu-divider" />
+          <button type="button" role="menuitem" className="season-menu-add" onClick={onNewSeason}>
+            + Season
+          </button>
+          <p className="season-menu-note">
+            A season is a setting on each style and a filter here.{' '}
+            {forwardAddress ? `Every season uses the same address, ${forwardAddress}. ` : ''}
+            New styles go to the current season.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

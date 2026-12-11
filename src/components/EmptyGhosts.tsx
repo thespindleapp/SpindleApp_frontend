@@ -17,10 +17,6 @@ function circ(x: number, y: number, r: number) {
   return `M${x - r} ${y} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0`;
 }
 
-function btn(x: number, y: number) {
-  return `M${x - 1.6} ${y} a1.6 1.6 0 1 0 3.2 0 a1.6 1.6 0 1 0 -3.2 0`;
-}
-
 function fringe(x0: number, x1: number, y0: number, y1: number, splay: number) {
   const out: string[] = [];
   for (let x = x0 + 2.5; x < x1 - 1; x += 2.6) {

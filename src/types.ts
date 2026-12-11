@@ -82,6 +82,8 @@ export interface StyleCard {
   costFob: number | null;
   stage: string | null;
   status: string | null;
+  seasonId?: string | null;
+  seasonRecord?: StyleSeasonSummary | null;
   brand?: { id: string; name: string; slug: string } | null;
   supplierName?: string | null;
   metadata?: { createdFromEmail?: boolean; sourceEmailId?: string } | null;
@@ -90,6 +92,28 @@ export interface StyleCard {
   fieldRevisions?: FieldRevision[];
   confirmations?: ConfirmationRow[];
   attachments?: EmailAttachment[];
+}
+
+export type SeasonStatus = 'IN_PRODUCTION' | 'ARCHIVED';
+
+export interface StyleSeasonSummary {
+  id: string;
+  name: string;
+  slug: string;
+  status: SeasonStatus;
+  isCurrent: boolean;
+}
+
+export interface Season extends StyleSeasonSummary {
+  workspaceId: string;
+  styleCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeasonListResponse {
+  items: Season[];
+  unassignedCount: number;
 }
 
 export interface Brand {
